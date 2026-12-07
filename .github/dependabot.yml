@@ -22,6 +22,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # CopilotKit 1.90 still bundles @ag-ui/client 1.0.2. Lift this when
+      # CopilotKit moves.
+      - dependency-name: "@ag-ui/client"
 
   # Poetry (pyproject.toml + poetry.lock). Majors of LangChain, LangGraph,
   # CopilotKit and FastAPI need code changes and are done by hand.
