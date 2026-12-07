@@ -83,7 +83,7 @@ jobs:
                 revision=$(echo "$row" | sed -n 2p)
                 echo "- \`$app\`: \`$image\` (revision \`$revision\`)"
               else
-                echo "- \`$app\`: not created yet"
+                echo "- \`$app\`: lookup failed"
               fi
             done
           } >> "$GITHUB_STEP_SUMMARY"
