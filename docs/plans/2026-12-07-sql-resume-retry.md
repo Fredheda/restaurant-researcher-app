@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (small)
 - **Spec:** `docs/specs/2026-12-07-sql-resume-retry.md`
-- **Status:** draft, for the coordinator's review
+- **Status:** approved by the specialist after three edits (comment on RR-76, 2026-12-07)
 - **Date:** 2026-12-07
 - **Schematic:** `diagrams/2026-12-07-sql-resume-retry.mmd`
 - **Order:** one code PR, branched from `main` after this docs PR merges. Run each command from the worktree root unless it says `cd backend`.
@@ -12,7 +12,7 @@
 ## TL;DR
 
 - Ships two backend fixes: `touch` records the user as written only after the upsert succeeds, and `make_connect` retries a failed connect (5 attempts, waits 3, 6, 12, 15 s) on `OperationalError`, never on a configuration error.
-- One PR, 5 files (`users.py`, `database.py`, two test files, `docs/development.md`), about 120 changed lines. Tests first: 6 offline pytest cases (1 for `touch`, 5 for the retry).
+- One PR, 5 files (`users.py`, `database.py`, two test files, `docs/development.md`), about 120 changed lines. Tests first: 8 offline pytest cases (1 for `touch`, 2 for the retry loop, 5 through `make_connect`, which hold the production rule).
 - No new dependency (route A). No infra, workflow or image-shape change; the backend image rebuilds on the next deploy.
 - Owner actions: merge; later, after a deploy and a database pause, one search to prove it live (the user row appears in `rr.users`).
 - Cost: none (no new resource; a retry loop adds no billed call, the database was already being woken by the first attempt).
@@ -32,7 +32,7 @@ No paid API and no new Azure resource. The first connect attempt is what wakes t
 3. `make_connect` is called only when `SQL_SERVER` is set (`backend/app/main.py`), and the driver is imported lazily so the tests never load it; `with_retry` therefore takes the "is this retriable" decision as a function, and only `make_connect`'s own function imports the driver, and only after an error.
 4. `SqlPlaceCache._run` and `SqlUserStore._upsert` call `connect()` inside `asyncio.to_thread`, so a sleep in the retry blocks a worker thread, not the event loop.
 
-Verified 2026-12-07 on a scratch copy of `main` (no repo change): the Task 1 test failed with `assert 0 == 1`, the Task 2 tests failed with the `ImportError`, and with both fixes in place `pytest` gave 170 passed, `ruff check` and `ruff format --check` were clean and `pyright` reported 0 errors. The real driver and a paused database were not exercised.
+Verified 2026-12-07 on a scratch copy of `main` (no repo change): the Task 1 test failed with `assert 0 == 1`; with both fixes in place the store tests passed (20 in `tests/store`), `ruff check` and `ruff format --check` were clean and `pyright` reported 0 errors; with the `not` in `make_connect`'s rule removed, 4 of the 5 `make_connect` cases failed, so the production rule is covered. The real driver and a paused database were not exercised.
 
 ## Task 1: `touch` records the user after the write (criterion 1)
 
@@ -99,15 +99,21 @@ Expected: `3 passed`.
 - [ ] **Step 1: write the failing tests.** Create `backend/tests/store/test_database.py`:
 
 ```python
+import sys
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any
 
 import pytest
 
-from app.store.database import is_config_error, with_retry
+from app.store.database import make_connect, with_retry
 
 
 class Paused(Exception):
+    pass
+
+
+class OperationalError(Exception):
     pass
 
 
@@ -123,14 +129,12 @@ def failing(times: int, error: Exception) -> tuple[Callable[[], Any], list[int]]
     return connect, calls
 
 
-def retry_paused(error: Exception) -> bool:
-    return isinstance(error, Paused) and not is_config_error(error)
-
-
 def test_retries_until_the_database_has_resumed() -> None:
     connect, calls = failing(2, Paused("Database not currently available"))
     waits: list[float] = []
-    assert with_retry(connect, retry_paused, waits.append)() == "connection"
+    assert with_retry(connect, lambda e: isinstance(e, Paused), waits.append)() == (
+        "connection"
+    )
     assert len(calls) == 3
     assert waits == [3.0, 6.0]
 
@@ -139,26 +143,44 @@ def test_gives_up_after_five_attempts_and_raises_the_last_error() -> None:
     connect, calls = failing(99, Paused("Database not currently available"))
     waits: list[float] = []
     with pytest.raises(Paused):
-        with_retry(connect, retry_paused, waits.append)()
+        with_retry(connect, lambda e: isinstance(e, Paused), waits.append)()
     assert len(calls) == 5
     assert waits == [3.0, 6.0, 12.0, 15.0]
 
 
-def test_an_error_the_predicate_rejects_is_raised_at_once() -> None:
-    connect, calls = failing(1, KeyError("not a driver error"))
-    with pytest.raises(KeyError):
-        with_retry(connect, retry_paused, lambda _: None)()
-    assert len(calls) == 1
-
-
 @pytest.mark.parametrize(
-    "text", ["Invalid authorization specification", "Server rejected the connection"]
+    ("failure", "connects"),
+    [
+        (OperationalError("Database not currently available"), 3),
+        (OperationalError("[HYT00] Timeout expired (258)"), 3),
+        (OperationalError("[08004] Server rejected the connection (4060)"), 1),
+        (OperationalError("Invalid authorization specification"), 1),
+        (KeyError("not a driver error"), 1),
+    ],
 )
-def test_a_configuration_error_is_raised_at_once(text: str) -> None:
-    connect, calls = failing(1, Paused(f"[08004] {text} (4060)"))
-    with pytest.raises(Paused):
-        with_retry(connect, retry_paused, lambda _: None)()
-    assert len(calls) == 1
+def test_make_connect_retries_only_transient_operational_errors(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, connects: int
+) -> None:
+    calls: list[str] = []
+
+    def driver_connect(conn_str: str) -> str:
+        calls.append(conn_str)
+        if len(calls) <= 2:
+            raise failure
+        return "connection"
+
+    driver = ModuleType("mssql_python")
+    driver.connect = driver_connect  # type: ignore[attr-defined]
+    driver.OperationalError = OperationalError  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mssql_python", driver)
+
+    connect = make_connect("server", "db", None, sleep=lambda _: None)
+    if connects == 3:
+        assert connect() == "connection"
+    else:
+        with pytest.raises(type(failure)):
+            connect()
+    assert len(calls) == connects
 ```
 
 - [ ] **Step 2: run it, expect red.**
@@ -167,7 +189,7 @@ def test_a_configuration_error_is_raised_at_once(text: str) -> None:
 cd backend && poetry run pytest tests/store/test_database.py -q
 ```
 
-Expected: collection error `ImportError: cannot import name 'is_config_error' from 'app.store.database'`.
+Expected: collection error `ImportError: cannot import name 'with_retry' from 'app.store.database'`.
 
 - [ ] **Step 3: implement.** Replace the whole of `backend/app/store/database.py` with:
 
@@ -239,7 +261,12 @@ def with_retry(
     return connect_with_retry
 
 
-def make_connect(server: str, database: str, client_id: str | None) -> Connect:
+def make_connect(
+    server: str,
+    database: str,
+    client_id: str | None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Connect:
     conn_str = connection_string(server, database, client_id)
 
     def connect() -> Any:
@@ -254,7 +281,7 @@ def make_connect(server: str, database: str, client_id: str | None) -> Connect:
             is_config_error(error)
         )
 
-    return with_retry(connect, retriable)
+    return with_retry(connect, retriable, sleep)
 ```
 
 - [ ] **Step 4: run, expect green; then the whole backend gate.**
@@ -263,7 +290,7 @@ def make_connect(server: str, database: str, client_id: str | None) -> Connect:
 cd backend && poetry run pytest tests/store/test_database.py -q
 ```
 
-Expected: `5 passed`.
+Expected: `7 passed` (2 for `with_retry`, 5 parametrized cases through `make_connect`).
 
 ```bash
 cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright
@@ -278,7 +305,7 @@ Expected: all tests pass; `All checks passed!`; `N files already formatted`; `0 
 - [ ] **Step 1: edit.** After the line `With the in-memory store, a search the agent ran is not visible to a separate local api process.` add a blank line and:
 
 ```markdown
-A paused serverless database fails the first connect while it resumes (error 40613, generally under a minute). The backend retries only the connect, up to 5 attempts with waits of 3, 6, 12 and 15 seconds, and only for a driver `OperationalError` whose text is not `Invalid authorization specification` or `Server rejected the connection` (wrong login, missing database or access: never retried). Queries are never retried. Each retry logs the attempt number and the exception class. A search does not wait for this: the cache gives up after its own timeout and the answer comes from Google. A failed write of the signed-in user is tried again on the next request.
+A paused serverless database fails or times out the first connect while it resumes (error 40613 or a connection timeout; generally under a minute). The backend retries only the connect, up to 5 attempts with waits of 3, 6, 12 and 15 seconds (36 seconds of waiting, plus up to the driver's login timeout for each failed attempt, 15 seconds by the ODBC default), and only for a driver `OperationalError` whose text is not `Invalid authorization specification` or `Server rejected the connection` (wrong login, missing database or access: never retried). Queries are never retried. Each retry logs the attempt number and the exception class. A search does not wait for this: the cache gives up after its own timeout and the answer comes from Google. A failed write of the signed-in user is tried again on the next request.
 ```
 
 - [ ] **Step 2: check the docs claim against the code.**
@@ -297,4 +324,4 @@ Expected: `ATTEMPTS = 5`, `FIRST_WAIT_S = 3.0`, `MAX_WAIT_S = 15.0`.
 
 ## Owner-runnable gate after the deploy
 
-After the next Deploy and once the database has auto-paused (about an hour idle), sign in and run one search. In the api logs `az containerapp logs show` shows `sql connect attempt 1 failed: OperationalError` once or twice, then the search and its cache save succeed, and `rr.users` has one row (`./scripts/apply-schema.sh --verify` reads the counts). If the log shows five attempts and `user touch failed`, the resume took longer than 36 s: raise `ATTEMPTS`.
+After the next Deploy and once the database has auto-paused (about an hour idle), sign in and run one search. In the api logs `az containerapp logs show` shows `sql connect attempt 1 failed: OperationalError` once or twice, then the search and its cache save succeed, and `rr.users` has one row (`./scripts/apply-schema.sh --verify` reads the counts). If the log shows five attempts and `user touch failed`, the resume outlasted the whole bound (36 s of waiting plus up to 5 attempt times): raise `ATTEMPTS`.
