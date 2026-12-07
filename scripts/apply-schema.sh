@@ -17,10 +17,12 @@ for arg in "$@"; do
 done
 
 if [ "$connects" = 1 ] && [ "$(uname)" = Darwin ]; then
-  use_homebrew_openssl || exit 1
-  # macOS drops DYLD_* variables when a system program such as /bin/sh (poetry's
-  # launcher) starts, so run the virtualenv's Python directly.
-  exec "$(poetry env info --executable)" -m tools.apply_schema "$@"
+  openssl_lib=$(homebrew_openssl_lib) || exit 1
+  # The SQL driver opens OpenSSL by a full path under a Homebrew folder that no
+  # longer holds openssl@3, so only DYLD_LIBRARY_PATH helps (not the fallback
+  # variable). macOS drops it when poetry's /bin/sh launcher starts, and an
+  # export would leak: set it for this one exec of the virtualenv's Python.
+  DYLD_LIBRARY_PATH="$openssl_lib" exec "$(poetry env info --executable)" -m tools.apply_schema "$@"
 fi
 
 exec poetry run python -m tools.apply_schema "$@"

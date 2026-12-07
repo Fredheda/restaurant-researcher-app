@@ -128,6 +128,7 @@ chmod +x "$tmp/bin/gh"
 cat >"$tmp/bin/poetry" <<'EOF'
 #!/usr/bin/env bash
 echo "$PWD $*" >> "$FAKE_LOG.poetry"
+echo "library=${DYLD_LIBRARY_PATH:-} fallback=${DYLD_FALLBACK_LIBRARY_PATH:-}" >> "$FAKE_LOG.poetry-env"
 [ "$1 $2 $3" = "env info --executable" ] && echo "$FAKE_PYTHON"
 exit 0
 EOF
@@ -135,8 +136,14 @@ chmod +x "$tmp/bin/poetry"
 cat >"$tmp/bin/fake-python" <<'EOF'
 #!/usr/bin/env bash
 echo "$PWD $*" >> "$FAKE_LOG.python"
+echo "library=${DYLD_LIBRARY_PATH:-} fallback=${DYLD_FALLBACK_LIBRARY_PATH:-}" >> "$FAKE_LOG.python-env"
 EOF
 chmod +x "$tmp/bin/fake-python"
+cat >"$tmp/bin/dyld-probe" <<'EOF'
+#!/usr/bin/env bash
+echo "${DYLD_LIBRARY_PATH:-}"
+EOF
+chmod +x "$tmp/bin/dyld-probe"
 export FAKE_PYTHON="$tmp/bin/fake-python"
 cat >"$tmp/bin/uname" <<'EOF'
 #!/usr/bin/env bash
@@ -510,37 +517,45 @@ run ./scripts/apply-schema.sh --check
 check "apply-schema runs the module from backend/ and passes the flags on" \
   grep -qx "$ROOT/backend run python -m tools.apply_schema --check" "$LOG.poetry"
 
-mkdir -p "$tmp/openssl/lib"
+mkdir -p "$tmp/openssl/lib" "$tmp/halfway/lib"
+: >"$tmp/openssl/lib/libssl.3.dylib"
 OPENSSL_LIB=scripts/lib/macos-openssl.sh
-SHOW='echo "fallback=${DYLD_FALLBACK_LIBRARY_PATH:-} library=${DYLD_LIBRARY_PATH:-}"'
+one_line_naming_brew_install() {
+  [ "$(wc -l <"$LOG.out" | tr -d ' ')" -eq 1 ] && grep -q 'brew install openssl@3' "$LOG.out"
+}
 
-FAKE_BREW_PREFIX="$tmp/openssl" run bash -c "unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH; source $OPENSSL_LIB && use_homebrew_openssl && $SHOW"
-check "use_homebrew_openssl puts Homebrew OpenSSL on the fallback library path only" \
-  grep -qx "fallback=$tmp/openssl/lib library=" "$LOG.out"
+FAKE_BREW_PREFIX="$tmp/openssl" run bash -c "source $OPENSSL_LIB && homebrew_openssl_lib"
+check "homebrew_openssl_lib prints the lib folder of openssl@3" grep -qx "$tmp/openssl/lib" "$LOG.out"
 
-FAKE_BREW_PREFIX="$tmp/openssl" run bash -c "DYLD_FALLBACK_LIBRARY_PATH=/existing; source $OPENSSL_LIB && use_homebrew_openssl && $SHOW"
-check "use_homebrew_openssl keeps what was on the fallback library path" \
-  grep -qx "fallback=/existing:$tmp/openssl/lib library=" "$LOG.out"
+FAKE_BREW_PREFIX="$tmp/halfway" run bash -c "source $OPENSSL_LIB && homebrew_openssl_lib"
+check "homebrew_openssl_lib fails when the lib folder has no libssl.3.dylib" test "$rc" -ne 0
+check "that failure is one line naming brew install openssl@3" one_line_naming_brew_install
 
-FAKE_BREW_PREFIX="$tmp/absent" run bash -c "source $OPENSSL_LIB && use_homebrew_openssl"
-check "use_homebrew_openssl fails when openssl@3 is not installed" test "$rc" -ne 0
-check "that failure is one line naming brew install openssl@3" \
-  bash -c "[ \"\$(wc -l <'$LOG.out' | tr -d ' ')\" -eq 1 ] && grep -q 'brew install openssl@3' '$LOG.out'"
-
-FAKE_BREW=missing run bash -c "source $OPENSSL_LIB && use_homebrew_openssl"
-check "use_homebrew_openssl fails when brew is missing" test "$rc" -ne 0
+FAKE_BREW=missing run bash -c "source $OPENSSL_LIB && homebrew_openssl_lib"
+check "homebrew_openssl_lib fails when brew is missing" test "$rc" -ne 0
 check "that failure names brew install openssl@3" printed "brew install openssl@3"
 
-FAKE_UNAME=Darwin FAKE_BREW_PREFIX="$tmp/openssl" run ./scripts/apply-schema.sh --verify
+FAKE_UNAME=Darwin FAKE_BREW_PREFIX="$tmp/openssl" run env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH ./scripts/apply-schema.sh --verify
 check "apply-schema on macOS runs the venv's Python directly, not through poetry run" \
   grep -qx "$ROOT/backend -m tools.apply_schema --verify" "$LOG.python"
 check "apply-schema on macOS does not start poetry run" not grep -q ' run python' "$LOG.poetry"
 
-FAKE_UNAME=Darwin FAKE_BREW_PREFIX="$tmp/absent" run ./scripts/apply-schema.sh --verify
+DYLD_VISIBLE=0
+[ "$(DYLD_LIBRARY_PATH=probe "$tmp/bin/dyld-probe")" = probe ] && DYLD_VISIBLE=1
+if [ "$DYLD_VISIBLE" = 1 ]; then
+  check "apply-schema on macOS gives Python DYLD_LIBRARY_PATH and no fallback variable" \
+    grep -qx "library=$tmp/openssl/lib fallback=" "$LOG.python-env"
+  check "apply-schema on macOS exports nothing before it starts Python" \
+    not grep -qv '^library= fallback=$' "$LOG.poetry-env"
+else
+  # macOS drops DYLD_* when a system program such as /usr/bin/env starts a script, so a fake cannot see them.
+  echo "SKIP  environment checks of apply-schema on macOS (this system hides DYLD_* from scripts; CI runs them)"
+fi
+
+FAKE_UNAME=Darwin FAKE_BREW_PREFIX="$tmp/halfway" run ./scripts/apply-schema.sh --verify
 check "apply-schema on macOS stops before the module when openssl@3 is missing" test "$rc" -ne 0
 check "that stop never reaches Python" test ! -e "$LOG.python"
-check "that stop is one line naming brew install openssl@3" \
-  bash -c "[ \"\$(wc -l <'$LOG.out' | tr -d ' ')\" -eq 1 ] && grep -q 'brew install openssl@3' '$LOG.out'"
+check "that stop is one line naming brew install openssl@3" one_line_naming_brew_install
 
 FAKE_UNAME=Linux run ./scripts/apply-schema.sh --verify
 check "apply-schema on Linux still runs poetry run python" \
