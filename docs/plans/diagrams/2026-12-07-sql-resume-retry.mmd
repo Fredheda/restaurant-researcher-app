@@ -1,0 +1,42 @@
+flowchart TB
+  subgraph browser["Browser"]
+    USER["Signed-in user: first search after a pause"]
+  end
+
+  subgraph web["Web app (unchanged)"]
+    PROXY["/api/* proxy"]
+  end
+
+  subgraph backend["Backend api app"]
+    ROUTES["api/routes.py: search, touch"]
+    SERVICES["services.py: _touch logs the failure"]
+    USERS["store/users.py: _Throttled.touch"]
+    CACHE["store/cache.py: TimeoutCache, SqlPlaceCache"]
+    DB["store/database.py: make_connect, with_retry"]
+  end
+
+  subgraph data["Data"]
+    SQL[("Azure SQL serverless: resumes on first connect, error 40613")]
+  end
+
+  subgraph external["External"]
+    GOOGLE["Google Places (answers the search while SQL resumes)"]
+  end
+
+  USER --> PROXY --> ROUTES
+  ROUTES --> SERVICES --> USERS
+  ROUTES --> GOOGLE
+  ROUTES --> CACHE
+  USERS -->|"changed: records _last only after a successful upsert"| DB
+  CACHE --> DB
+  DB -->|"new: bounded retry of the connect"| SQL
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class DB new
+  class USERS changed
+  class USER,PROXY,ROUTES,SERVICES,CACHE,SQL,GOOGLE unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged"]:::unchanged
+  linkStyle 6 stroke:#ef6c00,stroke-width:3px
+  linkStyle 8 stroke:#2e7d32,stroke-width:3px
