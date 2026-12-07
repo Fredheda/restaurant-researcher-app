@@ -53,8 +53,8 @@ class _Throttled:
         last = self._last.get(principal.id)
         if last is not None and now - last < TOUCH_EVERY:
             return
-        self._last[principal.id] = now
         await self._upsert(principal, now)
+        self._last[principal.id] = now
 
     async def _upsert(self, principal: Principal, now: datetime) -> None:
         raise NotImplementedError
