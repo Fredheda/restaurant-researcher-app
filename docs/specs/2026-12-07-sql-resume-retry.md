@@ -3,7 +3,7 @@
 - **Ticket:** RR-76
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (small)
-- **Status:** approved by the specialist after three edits (comment on RR-76, 2026-12-07)
+- **Status:** done (PR #85); approved by the specialist after three edits (comment on RR-76, 2026-12-07)
 - **Date:** 2026-12-07
 - **Plan:** `../plans/2026-12-07-sql-resume-retry.md`
 - **Decision:** route A, a bounded connect retry in our own code with no dependency change (coordinator, 2026-12-07)
