@@ -12,7 +12,7 @@
 ## TL;DR
 
 - Ships two backend fixes: `touch` records the user as written only after the upsert succeeds, and `make_connect` retries a failed connect (5 attempts, waits 3, 6, 12, 15 s) on `OperationalError`, never on a configuration error.
-- One PR, 5 files (`users.py`, `database.py`, two test files, `docs/development.md`), about 120 changed lines. Tests first: 5 offline pytest cases.
+- One PR, 5 files (`users.py`, `database.py`, two test files, `docs/development.md`), about 120 changed lines. Tests first: 6 offline pytest cases (1 for `touch`, 5 for the retry).
 - No new dependency (route A). No infra, workflow or image-shape change; the backend image rebuilds on the next deploy.
 - Owner actions: merge; later, after a deploy and a database pause, one search to prove it live (the user row appears in `rr.users`).
 - Cost: none (no new resource; a retry loop adds no billed call, the database was already being woken by the first attempt).
@@ -38,7 +38,7 @@ Verified 2026-12-07 on a scratch copy of `main` (no repo change): the Task 1 tes
 
 **Files:** `backend/tests/store/test_users.py`, `backend/app/store/users.py`
 
-- [ ] **Step 1: write the failing test.** In `backend/tests/store/test_users.py`, add `import pytest` as the first import line (above `from datetime ...`), and append:
+- [ ] **Step 1: write the failing test.** In `backend/tests/store/test_users.py`, add `import pytest` after the `from datetime import ...` line, with a blank line before it and a blank line before `from app.store.users import ...` (isort order: standard library, third party, app), and append:
 
 ```python
 class FlakyStore(InMemoryUserStore):
