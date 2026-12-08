@@ -1,0 +1,28 @@
+flowchart TB
+  subgraph laptop["Owner laptop (az login)"]
+    WRAPPER["scripts/apply-schema.sh"]
+    TOOL["backend/tools/apply_schema.py: connect_with_retry (8 attempts, 15 s)"]
+  end
+
+  subgraph backend["Backend code"]
+    DB["backend/app/store/database.py: is_transient_connect_error, make_connect, with_retry"]
+    APP["Backend apps (api, agent): connect with retry"]
+  end
+
+  subgraph data["Data"]
+    SQL[("Azure SQL serverless: resumes on first connect, error 40613 or timeout 258")]
+  end
+
+  WRAPPER --> TOOL
+  TOOL -->|"changed: asks the shared predicate instead of matching 40613"| DB
+  APP --> DB
+  TOOL --> SQL
+  APP --> SQL
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class TOOL,DB changed
+  class WRAPPER,APP,SQL unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged"]:::unchanged
+  linkStyle 1 stroke:#ef6c00,stroke-width:3px
