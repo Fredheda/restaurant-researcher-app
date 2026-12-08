@@ -35,7 +35,7 @@ for entry in "${APPS[@]}"; do
   IFS='|' read -r app repo <<<"$entry"
   if ! err=$(az containerapp show -n "$app" -g "$RG" --query name -o none 2>&1 >/dev/null); then
     echo "ERROR: could not look up container app $app: $err" >&2
-    echo "A first deploy needs this order: setup-github-deploy.sh, Deploy infra, setup-github-deploy.sh again, Deploy." >&2
+    echo "A first rollout follows a fixed order: see deployment/README.md, \"First rollout\"." >&2
     exit 1
   fi
   repos+=("$repo")

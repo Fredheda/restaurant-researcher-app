@@ -269,12 +269,12 @@ BACKEND_ABSENT="$API_APP,$AGENT_APP"
 FAKE_ABSENT="$BACKEND_ABSENT" run ./scripts/redeploy.sh "$SHA"
 check "redeploy stops when an app does not exist" test "$rc" -ne 0
 check "that stop names the app" printed "$API_APP"
-check "that stop names the first-time order" printed "setup-github-deploy.sh, Deploy infra, setup-github-deploy.sh again, Deploy"
+check "that stop points to the first-rollout section" printed 'deployment/README.md, "First rollout"'
 check "that stop changes nothing" not called "containerapp update"
 
-FAKE_BROKEN="$API_APP" run ./scripts/redeploy.sh "$SHA"
+FAKE_BROKEN="$WEB_APP" run ./scripts/redeploy.sh "$SHA"
 check "redeploy stops when the deploy identity cannot see an app (AuthorizationFailed, as for a missing app)" test "$rc" -ne 0
-check "that failure names the first-time order" printed "setup-github-deploy.sh, Deploy infra, setup-github-deploy.sh again, Deploy"
+check "that failure points to the first-rollout section" printed 'deployment/README.md, "First rollout"'
 check "that failure changes nothing" not called "containerapp update"
 
 FAKE_MISSING="$WEB:$SHA" run ./scripts/redeploy.sh "$SHA"
