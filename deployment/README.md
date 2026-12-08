@@ -52,7 +52,7 @@ The Easy Auth client secret expires; see [expirations.md](expirations.md).
 
 Production infra changes when the owner starts **Deploy infra** (Actions tab, or `gh workflow run deploy-infra.yml --ref main`); it runs `infra/deploy.sh [sha]`, which applies `infra/main.bicep`. It reads `GOOGLE_PLACES_API_KEY`, `OPENAI_API_KEY`, `SQL_SERVER` and `SQL_DATABASE` from the environment only, and stops naming a variable that is missing. The keys reach `az` through a private temp file that is removed on exit, never the command line. It prints the three tags it will use. It does not check the registry: a tag whose image does not exist fails the new revision, and the running revision keeps serving.
 
-Without an argument each app keeps the tag it runs now. With a full SHA all three apps get that tag; the first run needs it, because the api and agent apps do not exist yet to read a tag from. Run **Deploy** for that SHA first, so the images exist.
+Without an argument each app keeps the tag it runs now. With a full SHA all three apps get that tag; the first run needs it, because the api and agent apps do not exist yet to read a tag from. The images must exist first: see "First rollout" below.
 
 First rollout, in order, all at the same SHA: `setup-github-deploy.sh` (identities); **Deploy**, which builds the images and then ends red at "Roll the apps" by design, because the api and agent apps do not exist yet; **Deploy infra** (creates the api and agent apps; it needs the images from the first step); `setup-github-deploy.sh` again (the deploy identity's roles on the new apps); **Deploy** again (rolls all three apps and locks the tags).
 
