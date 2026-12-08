@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (small)
 - **Spec:** `docs/specs/2026-12-07-sql-resume-retry.md`
-- **Status:** approved by the specialist after three edits (comment on RR-76, 2026-12-07)
+- **Status:** done (PR #85); approved by the specialist after three edits (comment on RR-76, 2026-12-07)
 - **Date:** 2026-12-07
 - **Schematic:** `diagrams/2026-12-07-sql-resume-retry.mmd`
 - **Order:** one code PR, branched from `main` after this docs PR merges. Run each command from the worktree root unless it says `cd backend`.

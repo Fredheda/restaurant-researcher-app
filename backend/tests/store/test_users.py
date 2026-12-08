@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.store.users import InMemoryUserStore, Principal
 
 T0 = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
@@ -39,3 +41,24 @@ async def test_second_user_is_a_separate_row() -> None:
     assert store.rows["alice-oid"].display_name == "Alice"
     assert store.rows["bob-oid"].display_name is None
     assert store.rows["bob-oid"].is_admin is False
+
+
+class FlakyStore(InMemoryUserStore):
+    def __init__(self, clock: Clock) -> None:
+        super().__init__(clock=clock)
+        self.failures = 1
+
+    async def _upsert(self, principal: Principal, now: datetime) -> None:
+        if self.failures:
+            self.failures -= 1
+            raise OSError("database paused")
+        await super()._upsert(principal, now)
+
+
+async def test_a_failed_write_is_tried_again_on_the_next_request() -> None:
+    store = FlakyStore(Clock())
+    with pytest.raises(OSError):
+        await store.touch(ALICE)
+    await store.touch(ALICE)
+    assert store.writes == 1
+    assert "alice-oid" in store.rows
