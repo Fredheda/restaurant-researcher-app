@@ -53,6 +53,17 @@ expect_exit "fails on an advisory of its own on a listed package" 1 "$work/case.
 write_mutated_report 'delete r.vulnerabilities["@copilotkit/web-inspector"]'
 expect_exit "fails when a listed package is gone" 1 "$work/case.json" "exception no longer needed"
 
+for pkg in runtime channels-core channels-intelligence channels-slack channels-teams; do
+  write_mutated_report "delete r.vulnerabilities['@copilotkit/$pkg']"
+  expect_exit "fails when the listed package $pkg is gone" 1 "$work/case.json" "exception no longer needed"
+
+  write_mutated_report "r.vulnerabilities['@copilotkit/$pkg'].via.push({ source: 1, name: '@copilotkit/$pkg', url: 'https://github.com/advisories/GHSA-2222-2222-2222', severity: 'high' })"
+  expect_exit "fails on an advisory of its own on the listed package $pkg" 1 "$work/case.json" "@copilotkit/$pkg: unexpected advisory"
+done
+
+write_mutated_report 'r.vulnerabilities["@copilotkit/channels-extra"] = { name: "@copilotkit/channels-extra", severity: "high", via: ["@copilotkit/channels-core"], effects: [], nodes: ["node_modules/@copilotkit/channels-extra"] }'
+expect_exit "fails on a similar package that is not listed" 1 "$work/case.json" "unexpected high or critical advisory on @copilotkit/channels-extra"
+
 : >"$work/empty.json"
 expect_exit "fails on an empty file" 1 "$work/empty.json" "unreadable or not JSON"
 

@@ -21,12 +21,52 @@
       "nodes": ["node_modules/@copilotkit/a2ui-renderer"],
       "fixAvailable": { "name": "@copilotkit/react-core", "version": "1.54.1", "isSemVerMajor": true }
     },
+    "@copilotkit/channels-core": {
+      "name": "@copilotkit/channels-core",
+      "severity": "high",
+      "isDirect": false,
+      "via": ["@copilotkit/core"],
+      "effects": ["@copilotkit/channels-intelligence", "@copilotkit/channels-slack", "@copilotkit/channels-teams", "@copilotkit/runtime"],
+      "range": ">=0.13.0-rc.0",
+      "nodes": ["node_modules/@copilotkit/channels-core"],
+      "fixAvailable": { "name": "@copilotkit/runtime", "version": "1.90.1", "isSemVerMajor": true }
+    },
+    "@copilotkit/channels-intelligence": {
+      "name": "@copilotkit/channels-intelligence",
+      "severity": "high",
+      "isDirect": false,
+      "via": ["@copilotkit/channels-core", "@copilotkit/channels-slack", "@copilotkit/channels-teams"],
+      "effects": ["@copilotkit/runtime"],
+      "range": ">=0.13.0-rc.0",
+      "nodes": ["node_modules/@copilotkit/channels-intelligence"],
+      "fixAvailable": { "name": "@copilotkit/runtime", "version": "1.90.1", "isSemVerMajor": true }
+    },
+    "@copilotkit/channels-slack": {
+      "name": "@copilotkit/channels-slack",
+      "severity": "high",
+      "isDirect": false,
+      "via": ["@copilotkit/channels-core", "@copilotkit/core"],
+      "effects": ["@copilotkit/channels-intelligence"],
+      "range": ">=0.13.0-rc.0",
+      "nodes": ["node_modules/@copilotkit/channels-slack"],
+      "fixAvailable": { "name": "@copilotkit/runtime", "version": "1.90.1", "isSemVerMajor": true }
+    },
+    "@copilotkit/channels-teams": {
+      "name": "@copilotkit/channels-teams",
+      "severity": "high",
+      "isDirect": false,
+      "via": ["@copilotkit/channels-core", "@copilotkit/core"],
+      "effects": ["@copilotkit/channels-intelligence"],
+      "range": ">=0.13.0-rc.0",
+      "nodes": ["node_modules/@copilotkit/channels-teams"],
+      "fixAvailable": { "name": "@copilotkit/runtime", "version": "1.90.1", "isSemVerMajor": true }
+    },
     "@copilotkit/core": {
       "name": "@copilotkit/core",
       "severity": "high",
       "isDirect": false,
       "via": ["@a2ui/web_core"],
-      "effects": ["@copilotkit/react-core", "@copilotkit/web-inspector"],
+      "effects": ["@copilotkit/channels-core", "@copilotkit/channels-slack", "@copilotkit/channels-teams", "@copilotkit/react-core", "@copilotkit/web-inspector"],
       "range": "1.84.2-canary.1793807121 - 2.0.0-rc.42",
       "nodes": ["node_modules/@copilotkit/core"],
       "fixAvailable": { "name": "@copilotkit/react-core", "version": "1.54.1", "isSemVerMajor": true }
@@ -40,6 +80,16 @@
       "range": "<=0.0.0-tyler-v2-x-fixes-20260123210508 || 1.51.3-next.0 - 1.51.3-next.5 || 1.55.0-next.7 - 2.0.0-rc.42",
       "nodes": ["node_modules/@copilotkit/react-core"],
       "fixAvailable": { "name": "@copilotkit/react-core", "version": "1.54.1", "isSemVerMajor": true }
+    },
+    "@copilotkit/runtime": {
+      "name": "@copilotkit/runtime",
+      "severity": "high",
+      "isDirect": true,
+      "via": ["@copilotkit/channels-core", "@copilotkit/channels-intelligence"],
+      "effects": [],
+      "range": "1.64.2-canary.1785346263 - 1.64.2-canary.rc-1 || 1.90.2 - 1.91.0",
+      "nodes": ["node_modules/@copilotkit/runtime"],
+      "fixAvailable": { "name": "@copilotkit/runtime", "version": "1.90.1", "isSemVerMajor": true }
     },
     "@copilotkit/web-inspector": {
       "name": "@copilotkit/web-inspector",
@@ -116,7 +166,7 @@
     }
   },
   "metadata": {
-    "vulnerabilities": { "info": 0, "low": 6, "moderate": 1, "high": 6, "critical": 0, "total": 13 },
+    "vulnerabilities": { "info": 0, "low": 6, "moderate": 1, "high": 11, "critical": 0, "total": 18 },
     "dependencies": { "prod": 1171, "dev": 489, "optional": 147, "peer": 17, "peerOptional": 0, "total": 1707 }
   }
 }
