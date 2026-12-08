@@ -3,7 +3,7 @@
 - **Ticket:** RR-78
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small (coordinator reviews spec and plan)
-- **Status:** draft, for the coordinator's review
+- **Status:** done (PR #95); approved by the coordinator, 2026-12-08
 - **Date:** 2026-12-08
 - **Plan:** `../plans/2026-12-08-schema-tool-retry-rule.md`
 - **Parent:** `2026-12-07-sql-resume-retry.md` (RR-76), "Not changed" decision 5
