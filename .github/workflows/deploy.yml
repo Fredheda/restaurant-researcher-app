@@ -2,8 +2,8 @@ name: Deploy
 
 # Manual only. Builds the images (web, backend) for a commit on main
 # (scripts/build-push.sh skips an image that exists, so a repeat deploy or a
-# rollback to an already-built commit builds nothing), then rolls the container
-# apps that exist to it.
+# rollback to an already-built commit builds nothing), then rolls the three
+# container apps to it.
 # CI never builds.
 # Run it from the Actions tab or: gh workflow run deploy.yml --ref main
 # The run waits in the production environment until the repo owner approves it.
@@ -100,7 +100,7 @@ jobs:
                 revision=$(echo "$row" | sed -n 2p)
                 echo "- \`$app\`: \`$image\` (revision \`$revision\`)"
               else
-                echo "- \`$app\`: not created yet"
+                echo "- \`$app\`: lookup failed"
               fi
             done
           } >> "$GITHUB_STEP_SUMMARY"

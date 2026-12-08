@@ -52,7 +52,7 @@ Code deploys with the manual **Deploy** workflow (`main` only; full SHA or head 
 
 ## Gotchas
 
-- The backend apps are not deployed yet: the deploy scripts skip them until the infra deploy creates them.
+- **Deploy** needs all three container apps: `redeploy.sh` stops before changing anything when a lookup fails (the deploy identity sees a missing app as AuthorizationFailed). The first-rollout order is in `deployment/README.md`, "First rollout".
 - The agent id `restaurant_researcher` (`AGENT_NAME` in `backend/app/agent/server.py`) must match the web app's CopilotKit runtime route (`AGENT_ID` in `frontend/app/agent.ts`) and provider `agent` prop (the route exists, the provider does not yet).
 - `backend/sql/` scripts are idempotent and applied by the owner with `./scripts/apply-schema.sh` (his `az login`; `--verify` checks the backend identity's rights); agents and the apps never run DDL or that script, except `--dry-run` and `--check`, which are offline.
 

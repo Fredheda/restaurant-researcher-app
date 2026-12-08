@@ -8,9 +8,8 @@
 # a distinct revision — rollback is `./scripts/redeploy.sh <old-sha>`.
 #
 # Order of work:
-#   1. Refuse a malformed SHA. Skip apps that do not exist yet (logged), then
-#      refuse unless every image the remaining apps need exists, so no app
-#      changes when one image is missing.
+#   1. Refuse a malformed SHA. Refuse unless every app exists and every image
+#      the apps need exists, so no app changes when one is missing.
 #   2. Roll the apps in the APPS order (backends first, web last). A failure
 #      stops there; earlier apps stay rolled (press Deploy again).
 #   3. Lock each deployed tag (`acr purge` skips locked tags, so the image a
@@ -29,22 +28,18 @@ if ! is_sha "$SHA"; then
 fi
 echo "Deploying images for commit $SHA"
 
-# Apps that exist now; the others have not been created by infra yet.
-active=()
+# The deploy identity can update an app but not see one that is missing: Azure
+# answers AuthorizationFailed, not ResourceNotFound, so any failed lookup stops.
 repos=()
 for entry in "${APPS[@]}"; do
   IFS='|' read -r app repo <<<"$entry"
-  if app_exists "$app"; then
-    active+=("$entry")
-    repos+=("$repo")
-  else
-    echo "Skipping $app: not created yet (infra/deploy.sh adds it)."
+  if ! err=$(az containerapp show -n "$app" -g "$RG" --query name -o none 2>&1 >/dev/null); then
+    echo "ERROR: could not look up container app $app: $err" >&2
+    echo "A first rollout follows a fixed order: see deployment/README.md, \"First rollout\"." >&2
+    exit 1
   fi
+  repos+=("$repo")
 done
-if [ "${#active[@]}" -eq 0 ]; then
-  echo "ERROR: none of the container apps exist in $RG." >&2
-  exit 1
-fi
 # Each repository once (bash 3.2 on macOS has no mapfile).
 unique=()
 while IFS= read -r repo; do unique+=("$repo"); done < <(printf '%s\n' "${repos[@]}" | sort -u)
@@ -61,7 +56,7 @@ done
 
 # The "<repo>:<tag>" each app runs now, read before anything changes.
 replaced=()
-for entry in "${active[@]}"; do
+for entry in "${APPS[@]}"; do
   IFS='|' read -r app repo <<<"$entry"
   current=$(az containerapp show -n "$app" -g "$RG" \
     --query "properties.template.containers[0].image" -o tsv)
@@ -71,7 +66,7 @@ for entry in "${active[@]}"; do
   fi
 done
 
-for entry in "${active[@]}"; do
+for entry in "${APPS[@]}"; do
   IFS='|' read -r app repo <<<"$entry"
   az containerapp update -n "$app" -g "$RG" \
     --image "$ACR.azurecr.io/$repo:$SHA" --output none

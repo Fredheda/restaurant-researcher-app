@@ -29,9 +29,10 @@ is_sha() {
 }
 
 # True if the container app exists, false if Azure says ResourceNotFound (an
-# app infra/deploy.sh has not created yet; callers skip it, so Deploy keeps
-# working while the backend apps are rolled out). Any other az failure (login,
-# network, RBAC) stops the calling script: it must never look like a missing app.
+# app infra/deploy.sh has not created yet; callers that run before infra skip
+# it). Any other az failure (login, network, RBAC) stops the calling script: it
+# must never look like a missing app. redeploy.sh does not use this: the deploy
+# identity gets AuthorizationFailed, not ResourceNotFound, for a missing app.
 app_exists() {
   local err
   if err=$(az containerapp show -n "$1" -g "$RG" --query name -o none 2>&1 >/dev/null); then

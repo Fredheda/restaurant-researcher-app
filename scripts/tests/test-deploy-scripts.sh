@@ -266,24 +266,20 @@ check "failed rollout changes no lock" not called "repository update"
 check "failed rollout leaves the web app untouched" not called "update -n $WEB_APP"
 
 BACKEND_ABSENT="$API_APP,$AGENT_APP"
-FAKE_ABSENT="$BACKEND_ABSENT" FAKE_MISSING="$BACKEND:$SHA" FAKE_IMAGES="$WEB_APP=$REG/$WEB:$OLD" \
-  run ./scripts/redeploy.sh "$SHA"
-check "redeploy skips apps that do not exist yet" test "$rc" -eq 0
-check "redeploy rolls only the web app then" test "$(count "containerapp update")" -eq 1
-check "redeploy does not require the image of a skipped app" not called "$BACKEND:$SHA --delete-enabled"
-check "redeploy still locks the web tag" called "$WEB:$SHA --delete-enabled false"
-check "redeploy still unlocks the replaced web tag" called "$WEB:$OLD --delete-enabled true"
-
-FAKE_ABSENT="$BACKEND_ABSENT" FAKE_MISSING="$WEB:$SHA" run ./scripts/redeploy.sh "$SHA"
-check "redeploy still refuses a missing image of an existing app" test "$rc" -eq 1
-check "that refusal changes nothing" not called "containerapp update"
-
-FAKE_ABSENT="$API_APP,$AGENT_APP,$WEB_APP" run ./scripts/redeploy.sh "$SHA"
-check "redeploy fails when no app exists" test "$rc" -ne 0
+FAKE_ABSENT="$BACKEND_ABSENT" run ./scripts/redeploy.sh "$SHA"
+check "redeploy stops when an app does not exist" test "$rc" -ne 0
+check "that stop names the app" printed "$API_APP"
+check "that stop points to the first-rollout section" printed 'deployment/README.md, "First rollout"'
+check "that stop changes nothing" not called "containerapp update"
 
 FAKE_BROKEN="$WEB_APP" run ./scripts/redeploy.sh "$SHA"
-check "redeploy fails on an az error, not skipping the app" test "$rc" -ne 0
+check "redeploy stops when the deploy identity cannot see an app (AuthorizationFailed, as for a missing app)" test "$rc" -ne 0
+check "that failure points to the first-rollout section" printed 'deployment/README.md, "First rollout"'
 check "that failure changes nothing" not called "containerapp update"
+
+FAKE_MISSING="$WEB:$SHA" run ./scripts/redeploy.sh "$SHA"
+check "redeploy refuses a missing image" test "$rc" -eq 1
+check "that refusal changes nothing" not called "containerapp update"
 
 # --- wait-healthy ---------------------------------------------------------
 
