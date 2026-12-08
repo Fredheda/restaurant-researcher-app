@@ -8,8 +8,13 @@ const ZOD_PATHS = [
 const PROPAGATED = [
   "@a2ui/web_core",
   "@copilotkit/a2ui-renderer",
+  "@copilotkit/channels-core",
+  "@copilotkit/channels-intelligence",
+  "@copilotkit/channels-slack",
+  "@copilotkit/channels-teams",
   "@copilotkit/core",
   "@copilotkit/react-core",
+  "@copilotkit/runtime",
   "@copilotkit/web-inspector",
 ];
 const BLOCKING = new Set(["high", "critical"]);
