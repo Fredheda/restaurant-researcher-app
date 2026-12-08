@@ -234,12 +234,25 @@ class Flaky:
         return "connection"
 
 
-def test_resuming_database_is_retried_with_the_given_wait() -> None:
+class OperationalError(Exception):
+    pass
+
+
+def retry_all(error: Exception) -> bool:
+    return True
+
+
+def retry_none(error: Exception) -> bool:
+    return False
+
+
+def test_retriable_connect_errors_are_retried_with_the_given_wait() -> None:
     waits: list[float] = []
     lines: list[str] = []
-    flaky = Flaky(["error 40613 (not available)", "error 40613 (not available)"])
+    flaky = Flaky(["boom", "boom"])
     assert (
-        connect_with_retry(flaky, "cs", lines.append, waits.append, 7.5) == "connection"
+        connect_with_retry(flaky, "cs", lines.append, waits.append, 7.5, retry_all)
+        == "connection"
     )
     assert flaky.calls == 3
     assert waits == [7.5, 7.5]
@@ -249,18 +262,52 @@ def test_resuming_database_is_retried_with_the_given_wait() -> None:
     ]
 
 
-def test_other_connect_errors_are_not_retried() -> None:
+def test_errors_the_predicate_rejects_are_not_retried() -> None:
     flaky = Flaky(["error 40615 (firewall)"])
     with pytest.raises(RuntimeError, match="40615"):
-        connect_with_retry(flaky, "cs", print, lambda _: None, 0)
+        connect_with_retry(flaky, "cs", print, lambda _: None, 0, retry_none)
     assert flaky.calls == 1
 
 
 def test_retry_gives_up_after_eight_attempts() -> None:
-    flaky = Flaky(["40613"] * 20)
-    with pytest.raises(RuntimeError, match="40613"):
-        connect_with_retry(flaky, "cs", print, lambda _: None, 0)
+    flaky = Flaky(["boom"] * 20)
+    with pytest.raises(RuntimeError, match="boom"):
+        connect_with_retry(flaky, "cs", print, lambda _: None, 0, retry_all)
     assert flaky.calls == 8
+
+
+@pytest.mark.parametrize(
+    ("failure", "connects", "code"),
+    [
+        (OperationalError("Database not currently available (40613)"), 3, 0),
+        (OperationalError("[HYT00] Login timeout expired (258)"), 3, 0),
+        (OperationalError("[08004] Server rejected the connection (4060)"), 1, 1),
+        (OperationalError("Invalid authorization specification"), 1, 1),
+        (RuntimeError("login to the server failed"), 1, 1),
+    ],
+)
+def test_main_retries_the_same_errors_as_the_app(
+    failure: Exception, connects: int, code: int
+) -> None:
+    conn_strs: list[str] = []
+
+    def connect(conn_str: str) -> FakeConnection:
+        conn_strs.append(conn_str)
+        if len(conn_strs) <= 2:
+            raise failure
+        return FakeConnection()
+
+    result = main(
+        ["--verify"],
+        env=ENV,
+        connect=connect,
+        sleep=lambda _: None,
+        wait=0,
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    assert result == code
+    assert len(conn_strs) == connects
 
 
 def test_failed_connect_exits_1_with_a_scrubbed_message(tmp_path: Path) -> None:

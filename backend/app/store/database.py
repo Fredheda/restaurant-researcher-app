@@ -42,6 +42,13 @@ def is_config_error(error: Exception) -> bool:
     return any(text in str(error) for text in CONFIG_ERROR_TEXTS)
 
 
+def is_transient_connect_error(error: Exception) -> bool:
+    is_operational = any(
+        cls.__name__ == "OperationalError" for cls in type(error).__mro__
+    )
+    return is_operational and not is_config_error(error)
+
+
 def with_retry(
     connect: Connect,
     retriable: Callable[[Exception], bool],
@@ -78,11 +85,4 @@ def make_connect(
 
         return mssql_python.connect(conn_str)
 
-    def retriable(error: Exception) -> bool:
-        import mssql_python
-
-        return isinstance(error, mssql_python.OperationalError) and not (
-            is_config_error(error)
-        )
-
-    return with_retry(connect, retriable, sleep)
+    return with_retry(connect, is_transient_connect_error, sleep)

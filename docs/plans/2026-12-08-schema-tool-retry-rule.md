@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small
 - **Spec:** `docs/specs/2026-12-08-schema-tool-retry-rule.md`
-- **Status:** draft, for the coordinator's review
+- **Status:** done (PR #95); approved by the coordinator, 2026-12-08
 - **Date:** 2026-12-08
 - **Schematic:** `diagrams/2026-12-08-schema-tool-retry-rule.mmd`
 - **Order:** one code PR, branched from `main` after this docs PR merges. Run each command from the worktree root unless it says `cd backend`.
