@@ -12,7 +12,7 @@
 ## TL;DR
 
 - Ships the server side of "Want to try": table `rr.bookmarks` (`004_bookmarks.sql`), `app/store/bookmarks.py` (in-memory and SQL stores), `GET` and `POST /api/bookmarks`, the wiring, tests and docs.
-- One PR, 14 files (2 new source, 2 new test files, 10 edited), about 450 changed lines (about 230 of them tests). Tests first: 20 new offline cases.
+- One PR, 14 files (2 new source, 2 new test files, 10 edited), about 450 changed lines (about 230 of them tests). Tests first: 21 new offline cases.
 - No new dependency, no workflow or infra change. No frontend change; nothing in the browser calls the routes yet (PR 2).
 - Owner actions: merge; **gate A** before the Deploy: `./scripts/apply-schema.sh` then `--verify` (applies `004`, including `GRANT DELETE` on the new table); then the Deploy (his yes).
 - Cost: none in this PR (the photo cost arrives with the frontend PR; see the spec).
@@ -33,7 +33,7 @@ No paid API is called by anything new in this PR beyond what a search already do
 4. The backend identity's rights (`003`): `GRANT SELECT, INSERT, UPDATE ON SCHEMA::rr`. `DELETE` is added per table in `004`.
 5. `tests/test_apply_schema.py` pins the real SQL files (names, batch count): `004` adds one file and three batches (create table; index; grant), so 9 batches become 12.
 6. The web proxy answers `GET` and `POST` only (`frontend/app/api/[...path]/route.ts`); that is why the write route is one `POST` with a flag.
-7. Verified 2026-12-08 on a scratch copy of `main` (no repo change): the new tests failed first (collection errors, `ModuleNotFoundError: app.store.bookmarks`); with the code below 197 backend tests passed (177 existing plus 20 new), `ruff check`, `ruff format --check` and `pyright` were clean; removing the `drain()` call made `test_saving_right_after_a_search_waits_for_the_search_to_be_stored` fail. The SQL, the grant and the real driver were not exercised.
+7. Verified 2026-12-08 on a scratch copy of `main` (no repo change): the new tests failed first (collection errors, `ModuleNotFoundError: app.store.bookmarks`); with the code below 198 backend tests passed (177 existing plus 21 new), `ruff check`, `ruff format --check` and `pyright` were clean; removing the `drain()` call made `test_saving_right_after_a_search_waits_for_the_search_to_be_stored` fail. The SQL, the grant and the real driver were not exercised.
 
 ## Task 1: tests first
 
@@ -138,6 +138,19 @@ class BrokenBookmarks:
 
     async def remove(self, user_id: str, place_id: str) -> None:
         raise OSError("database down")
+
+
+class HangingBookmarks:
+    async def saved(self, user_id: str) -> list[SavedPlace]:
+        await asyncio.sleep(5)
+        return []
+
+    async def save(self, user_id: str, place_id: str, now: datetime) -> bool:
+        await asyncio.sleep(5)
+        return True
+
+    async def remove(self, user_id: str, place_id: str) -> None:
+        await asyncio.sleep(5)
 
 
 class Harness:
@@ -252,6 +265,19 @@ async def test_a_request_without_a_principal_is_401(
     async with h.client() as c:
         r = await c.request(method, "/api/bookmarks", json=body)
     assert r.status_code == 401
+
+
+async def test_a_store_that_hangs_is_503_after_the_timeout() -> None:
+    h = Harness()
+    h.services.bookmarks = HangingBookmarks()
+    h.services.bookmark_timeout_s = 0.05
+    async with h.client() as c:
+        listed = await c.get("/api/bookmarks", headers=ALICE)
+        saved = await set_saved(c, "p1", True)
+        removed = await set_saved(c, "p1", False)
+    for r in (listed, saved, removed):
+        assert r.status_code == 503
+        assert r.json() == {"error": "bookmarks unavailable"}
 
 
 async def test_a_failing_store_is_503_without_detail() -> None:
@@ -382,8 +408,6 @@ class InMemoryBookmarkStore:
 
 
 class SqlBookmarkStore:
-    """Not testable offline; checked by the live gate."""
-
     def __init__(self, connect: Connect) -> None:
         self._connect = connect
 
@@ -466,7 +490,12 @@ with
         which needs the place row of a search that has just answered)."""
 ```
 
-- [ ] **Step 2: `services.py`.** Add `from app.store.bookmarks import BookmarkStore` after `from app.places.service import SearchService`, and the field `bookmarks: BookmarkStore` directly after `users: UserStore`.
+- [ ] **Step 2: `services.py`.** Add `from app.store.bookmarks import BookmarkStore` after `from app.places.service import SearchService`, the field `bookmarks: BookmarkStore` directly after `users: UserStore`, and, after the line `sse_max_s: float = 1800.0`, the field
+
+```python
+    # A bookmark call that waits longer (a paused database resuming) answers 503.
+    bookmark_timeout_s: float = 20.0
+```
 - [ ] **Step 3: `routes.py`.**
   - Imports: add `import logging` after `import asyncio`; change `from pydantic import BaseModel, StringConstraints` to `from pydantic import BaseModel, StrictBool, StringConstraints`; add `from app.store.cache import utcnow` after `from app.services import Services`.
   - After the `Origin = ...` line add:
@@ -493,7 +522,9 @@ with
         @router.get("/bookmarks")
         async def list_bookmarks(principal: Principal = signed_in):
             try:
-                saved = await services.bookmarks.saved(principal.id)
+                saved = await asyncio.wait_for(
+                    services.bookmarks.saved(principal.id), services.bookmark_timeout_s
+                )
             except Exception as error:  # noqa: BLE001
                 logger.warning("bookmarks read failed: %s", type(error).__name__)
                 return JSONResponse({"error": "bookmarks unavailable"}, status_code=503)
@@ -506,12 +537,16 @@ with
                     # A search saves its place rows in the background; wait, so a
                     # tap right after the answer finds the row.
                     await services.search.drain()
-                    if not await services.bookmarks.save(
-                        principal.id, body.placeId, utcnow()
+                    if not await asyncio.wait_for(
+                        services.bookmarks.save(principal.id, body.placeId, utcnow()),
+                        services.bookmark_timeout_s,
                     ):
                         return JSONResponse({"error": "unknown place"}, status_code=404)
                 else:
-                    await services.bookmarks.remove(principal.id, body.placeId)
+                    await asyncio.wait_for(
+                        services.bookmarks.remove(principal.id, body.placeId),
+                        services.bookmark_timeout_s,
+                    )
             except Exception as error:  # noqa: BLE001
                 logger.warning("bookmark write failed: %s", type(error).__name__)
                 return JSONResponse({"error": "bookmarks unavailable"}, status_code=503)
@@ -552,13 +587,13 @@ and add `bookmarks=bookmarks,` after `users=users,` in the `Services(...)` call.
 cd backend && poetry run pytest tests/store/test_bookmarks.py tests/api/test_bookmarks.py -q
 ```
 
-Expected: `20 passed`.
+Expected: `21 passed`.
 
 ```bash
 cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright
 ```
 
-Expected: `197 passed`; `All checks passed!`; `45 files already formatted`; `0 errors, 0 warnings, 0 informations`. If `ruff format --check` reports a file, run `poetry run ruff format` on it and keep its output.
+Expected: `198 passed`; `All checks passed!`; `45 files already formatted`; `0 errors, 0 warnings, 0 informations`. If `ruff format --check` reports a file, run `poetry run ruff format` on it and keep its output.
 
 - [ ] **Step 6: the schema runner still reads the new file (offline).**
 
@@ -575,9 +610,10 @@ Expected: `3`.
 - [ ] **Step 1: `docs/development.md`.** Before the paragraph that begins `The schema scripts in \`backend/sql/\` are idempotent`, add:
 
 ```markdown
-Saved places ("Want to try"): `GET /api/bookmarks` returns the signed-in user's saved places as cards, newest saved first; `POST /api/bookmarks` with `{"placeId": "...", "saved": true|false}` saves or removes one place (idempotent; `404` for a place no search has returned yet, `503` when the database fails). The list is private to the user and kept in `rr.bookmarks` (`backend/sql/004_bookmarks.sql`, which also grants the backend identity `DELETE` on that table). Run `./scripts/apply-schema.sh` before deploying a backend that serves it: without the table both routes answer `503`. A save first waits for the background saves of searches in the same process, so a tap right after a search finds its place row.
+Saved places ("Want to try"): `GET /api/bookmarks` returns the signed-in user's saved places as cards, newest saved first; `POST /api/bookmarks` with `{"placeId": "...", "saved": true|false}` saves or removes one place (idempotent; `404` for a place no search has returned yet, `503` when the database fails or does not answer within 20 seconds). The list is private to the user and kept in `rr.bookmarks` (`backend/sql/004_bookmarks.sql`, which also grants the backend identity `DELETE` on that table). Run `./scripts/apply-schema.sh` before deploying a backend that serves it: without the table both routes answer `503`. A save first waits for the background saves of searches in the same process, so a tap right after a search finds its place row.
 ```
 
+- [ ] **Step 1b: `docs/development.md`, the Entra admin sentence.** In the paragraph that begins `The schema scripts in \`backend/sql/\``, replace `` `003_backend_identity.sql` needs the signed-in user to be the server's Microsoft Entra admin. `` with `` `003_backend_identity.sql` and the grant in `004_bookmarks.sql` need the signed-in user to be the server's Microsoft Entra admin. ``
 - [ ] **Step 2: `AGENTS.md`.** In the `backend/` bullet of "What this is", replace `` `api` serves `/api/searches` (Google Places plus FSA hygiene ratings, cached) and its events stream; `` with `` `api` serves `/api/searches` (Google Places plus FSA hygiene ratings, cached) and its events stream, and `/api/bookmarks` (the user's saved places); ``.
 - [ ] **Step 3: check the docs against the code.**
 
@@ -589,8 +625,8 @@ Expected: the two route lines and the docstring bullet.
 
 ## Task 5: gates, PR and the owner's steps
 
-- [ ] **Step 1:** `./scripts/rules/run.sh` if `scripts/rules/` exists on the branch (`comment-count`: `004_bookmarks.sql` has two SQL comment blocks, `routes.py` one comment and `bookmarks.py` a docstring and one `Not testable offline` docstring; each is a constraint or a security reason; add a `Comments:` line per file whose comment count grows). `./scripts/ci-local.sh` until green (outside a sandbox that cannot start Chromium).
-- [ ] **Step 2:** run `auditing-branch-changes`; commit (two lines at most, no trailer); open a draft PR (`RR-79`, the spec path, the `Comments:` lines, the audit result, and the owner steps below); `gh pr ready` after the draft's own CI run has finished.
+- [ ] **Step 1:** `./scripts/rules/run.sh` if `scripts/rules/` exists on the branch (`comment-count`: `004_bookmarks.sql` has two SQL comment blocks, `routes.py` one comment, `services.py` one comment and `bookmarks.py` a module docstring; each is a constraint or a security reason; add a `Comments:` line per file whose comment count grows). `./scripts/ci-local.sh` until green (outside a sandbox that cannot start Chromium).
+- [ ] **Step 2:** run `auditing-branch-changes`; commit (two lines at most, no trailer); then, in a separate commit, delete every comment in the edited files that restates the code or narrates a change (read `cache.py`, `routes.py`, `service.py`, `services.py`, `main.py` whole; keep constraint and security comments) and every test the new ones make redundant; if there is nothing to delete, say so in the PR description; open a draft PR (`RR-79`, the spec path, the `Comments:` lines, the audit result, and the owner steps below); `gh pr ready` after the draft's own CI run has finished.
 - [ ] **Step 3:** set the status lines of the spec and of this plan to `done (PR #n)` in the same PR only when both plans' PRs are merged; until then write `in progress (PR #n)`.
 
 ### Owner gate A (after this PR merges, before its Deploy)

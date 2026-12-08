@@ -12,7 +12,7 @@
 ## TL;DR
 
 - Ships the browser side: a save button on each card and in the detail overlay, a `Want to try (n)` tab next to `Results` on the board, the list loaded when the page opens, optimistic updates with rollback and a short alert.
-- One PR, 16 files (1 new source, 4 edited source, 4 new unit-test files, 2 edited unit-test files, 1 new browser spec, 2 edited e2e files, 2 docs files), about 600 changed lines (about 440 of them tests). Tests first: 27 new unit cases and 2 browser tests.
+- One PR, 16 files (1 new source, 4 edited source, 4 new unit-test files, 2 edited unit-test files, 1 new browser spec, 2 edited e2e files, 2 docs files), about 600 changed lines (about 440 of them tests). Tests first: 28 new unit cases and 2 browser tests.
 - No new dependency, no proxy change (the web proxy stays `GET` and `POST` only), no backend change.
 - Owner actions: merge; after the Deploy of this PR, the live check in the spec (save, reload, list, remove, second device).
 - Cost: the saved tab triggers the Google photo calls described in the spec's "Cost" and question Q2; this PR changes no price.
@@ -32,7 +32,7 @@ No new paid call is written in this PR. Opening the page calls `GET /api/bookmar
 3. The proxy exports `GET` and `POST` only and needs a same-origin JSON body on `POST` (`rejectUnlessSameOriginJson`); `setBookmark` sends `content-type: application/json`.
 4. `page.test.tsx` stubbed `fetch` with an ordered list of answers; the page now also calls `GET /api/bookmarks` on mount, so that one test answers by URL.
 5. The fixture cards (two seeded demo places, chat-found demo places) are not rows in `rr.places`; saving one answers 404 and rolls back (spec decision 7).
-6. Verified 2026-12-08 on a scratch copy of `frontend/` with the repo's `node_modules` linked (no repo change): the new tests failed first (17 failed); with the code below 226 tests passed (199 existing plus 27 new), `tsc --noEmit` and `eslint app e2e` were clean, and the fake api's new routes answered correctly when started on a free local port and queried with `curl`. The browser test `bookmarks.spec.ts` was linted and type-checked, **not run** (the sandbox cannot start Chromium); the PR's `build` job runs it.
+6. Verified 2026-12-08 on a scratch copy of `frontend/` with the repo's `node_modules` linked (no repo change): the new tests failed first (17 failed); with the code below 227 tests passed (199 existing plus 28 new), `tsc --noEmit` and `eslint app e2e` were clean, and the fake api's new routes answered correctly when started on a free local port and queried with `curl`. The browser test `bookmarks.spec.ts` was linted and type-checked, **not run** (the sandbox cannot start Chromium); the PR's `build` job runs it.
 
 ## Task 1: tests first
 
@@ -148,7 +148,7 @@ describe("Card save control", () => {
     );
     const button = screen.getByRole("button", { name: saveName });
     expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(button).toHaveTextContent("Saved");
+    expect(button).toHaveTextContent(/^✓ Save$/);
   });
 
   it("does not open the detail view when the save button is tapped", async () => {
@@ -189,7 +189,7 @@ describe("Card save control", () => {
 });
 
 describe("DetailOverlay save control", () => {
-  it("shows Save, reports the place on click, and shows Saved once saved", async () => {
+  it("shows Save, reports the place on click, and shows it as saved once saved", async () => {
     const onToggleSave = vi.fn();
     const { rerender } = render(
       <DetailOverlay
@@ -208,7 +208,7 @@ describe("DetailOverlay save control", () => {
       <DetailOverlay place={sabor} onClose={vi.fn()} onRate={vi.fn()} saved onToggleSave={onToggleSave} />,
     );
     expect(screen.getByRole("button", { name: saveName })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: saveName })).toHaveTextContent("Saved");
+    expect(screen.getByRole("button", { name: saveName })).toHaveTextContent(/^✓ Save$/);
   });
 
   it("has no save control unless the parent passes a handler", () => {
@@ -435,6 +435,19 @@ describe("Page bookmarks", () => {
     expect(bodies(fetchMock, "POST")[0]).toEqual({ placeId: "kept-one", saved: false });
   });
 
+  it("goes back to the results when a search answers while the saved tab is open", async () => {
+    stubApi((url) =>
+      url === "/api/bookmarks"
+        ? Response.json({ places: [kept] })
+        : Response.json({ id: "s1", query: "q", places: [found] }),
+    );
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (1)" }));
+    await searchFor("ramen");
+    expect(await screen.findByTestId("card-found-one")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("still works when the saved list cannot be loaded", async () => {
     stubApi(() => Response.json({}, { status: 503 }));
     render(<Page />);
@@ -558,9 +571,9 @@ export function SaveButton({
       aria-pressed={saved}
       aria-label={`Save ${place.name} to Want to try`}
       onClick={() => onToggleSave(place)}
-      className={className}
+      className={`${className} ${saved ? "bg-ink text-paper" : "bg-surface/90 text-ink"}`}
     >
-      {saved ? "Saved" : "Save"}
+      {saved ? "✓ Save" : "Save"}
     </button>
   );
 }
@@ -604,7 +617,7 @@ with
           place={place}
           saved={saved}
           onToggleSave={onToggleSave}
-          className="absolute top-2 left-2 rounded-sm bg-surface/90 px-1.5 py-0.5 text-xs font-semibold text-ink"
+          className="absolute top-2 left-2 rounded-sm px-1.5 py-0.5 text-xs font-semibold"
         />
       )}
     </div>
@@ -661,7 +674,7 @@ with
                 place={place}
                 saved={saved}
                 onToggleSave={onToggleSave}
-                className="rounded-sm border border-hairline px-2 py-1 text-sm font-semibold text-ink"
+                className="rounded-sm border border-hairline px-2 py-1 text-sm font-semibold"
               />
             )}
             <button type="button" onClick={onClose} aria-label="Close" className="text-muted">
@@ -767,6 +780,7 @@ export function Board({
 - [ ] **Step 5: `frontend/app/page.tsx`.** Make these edits:
   - `import { useState } from "react";` becomes `import { useEffect, useState } from "react";`.
   - `import { Board } from "./board";` becomes `import { Board, type BoardTab } from "./board";`, and add `import { applyToggle, fetchBookmarks, setBookmark } from "./bookmarks";` on the next line.
+  - In `showResults` and in `addPlace`, add `setTab("results");` as the first line of each function body (a new search, or a place the chat adds, returns the board to the Results tab).
   - Before `function addPlace(place: PlaceResult) {` insert:
     ```tsx
       const [saved, setSaved] = useState<PlaceResult[]>([]);
@@ -825,7 +839,7 @@ export function Board({
 cd frontend && npx vitest run
 ```
 
-Expected: `Test Files  29 passed (29)`, `Tests  226 passed (226)`.
+Expected: `Test Files  29 passed (29)`, `Tests  227 passed (227)`.
 
 ```bash
 cd frontend && npx tsc --noEmit && npm run lint && npm run build
@@ -883,13 +897,19 @@ export const saveButton = (page: Page, placeName: string) =>
   page.getByRole("button", { name: `Save ${placeName} to Want to try` });
 export const savedTab = (page: Page, count: number) =>
   page.getByRole("tab", { name: `Want to try (${count})` });
+export const anySavedTab = (page: Page) => page.getByRole("tab", { name: /^Want to try \(\d+\)$/ });
 ```
 
 - [ ] **Step 3: `bookmarks.spec.ts`:**
 
 ```ts
 import { expect, test } from "@playwright/test";
-import { card, saveButton, savedTab, searchInput } from "./selectors";
+import { anySavedTab, card, saveButton, savedTab, searchInput } from "./selectors";
+
+// The fake api keeps the saved list for as long as it runs, for every test.
+test.afterEach(async ({ page }) => {
+  await page.request.post("/api/bookmarks", { data: { placeId: "ramen-one", saved: false } });
+});
 
 test("a saved result is on Want to try after a reload and can be removed from the list", async ({ page }) => {
   await page.goto("/");
@@ -915,7 +935,7 @@ test.describe("at 360 px", () => {
 
   test("the tabs fit the phone width", async ({ page }) => {
     await page.goto("/");
-    const tab = (await savedTab(page, 0).boundingBox())!;
+    const tab = (await anySavedTab(page).boundingBox())!;
     expect(tab.x).toBeGreaterThanOrEqual(0);
     expect(tab.x + tab.width).toBeLessThanOrEqual(360);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -933,8 +953,9 @@ Expected: no output. Then, where Chromium runs: `npm run build && npm run e2e` (
 
 ## Task 4: docs
 
-**Files:** `AGENTS.md`
+**Files:** `AGENTS.md`, `README.md`, `deployment/README.md`, `docs/development.md`
 
+- [ ] **Step 0: the sentences that go stale.** In `AGENTS.md`, replace `Only the header search is wired to the frontend.` with `The header search and the bookmarks are wired to the frontend.`; in `README.md`, in line 16 replace `the header search already calls the backend's \`/api/searches\`.` with `the header search and the save buttons already call the backend (\`/api/searches\`, \`/api/bookmarks\`).` and in the paragraph that begins `The app is a single Next.js page.` add, right after `with the places the api returns.`, the sentence ` Each card and the detail view have a Save button, and the saved places are listed on the board's "Want to try" tab (\`/api/bookmarks\`).`; in `deployment/README.md` line 3 replace `the header search calls the backend through \`/api/*\`` with `the header search and the save buttons call the backend through \`/api/*\``.
 - [ ] **Step 1:** in the `frontend/` bullet of "What this is", replace `the header search bar (\`app/search-bar.tsx\`) calls it.` with `the header search bar (\`app/search-bar.tsx\`) and the save buttons and the "Want to try" tab (\`app/bookmarks.ts\`, \`app/board.tsx\`) call it (\`/api/bookmarks\`).`
 - [ ] **Step 2:** `docs/development.md`: in the first paragraph, replace `The header search calls the backend through the \`/api/*\` proxy (\`frontend/app/api/[...path]/route.ts\`);` with `The header search and the save buttons call the backend through the \`/api/*\` proxy (\`frontend/app/api/[...path]/route.ts\`);`.
 - [ ] **Step 3:** check both sentences read correctly in place (`git diff -U0 AGENTS.md docs/development.md`).
@@ -942,9 +963,9 @@ Expected: no output. Then, where Chromium runs: `npm run build && npm run e2e` (
 ## Task 5: gates, PR and the owner's live check
 
 - [ ] **Step 1:** `./scripts/rules/run.sh` if `scripts/rules/` exists on the branch (`comment-count`: `bookmarks.ts` adds one doc comment on `applyToggle`, `fake-api.mjs` two, each a constraint or a contract; add a `Comments:` line per file whose count grows); `./scripts/ci-local.sh` until green (outside a sandbox that cannot start Chromium).
-- [ ] **Step 2:** run `auditing-branch-changes`; commit (two lines at most, no trailer); open a draft PR (RR-79, the spec path, the `Comments:` lines, the audit result, and a screenshot of the board with the tab and a saved card, or the owner's local-run choice); `gh pr ready` after the draft's CI run has finished.
+- [ ] **Step 2:** run `auditing-branch-changes`; commit (two lines at most, no trailer); then, in a separate commit, delete every comment in the edited files that restates the code or narrates a change (read `page.tsx` whole: it holds several; keep constraint and security comments) and every test the new ones make redundant; if there is nothing to delete, say so in the PR description; open a draft PR (RR-79, the spec path, the `Comments:` lines, the audit result, and a screenshot of the board with the tab and a saved card, or the owner's local-run choice); `gh pr ready` after the draft's CI run has finished.
 - [ ] **Step 3:** when this PR and PR 1 are merged, set `Status:` in the spec and both plans to `done (PR #a, PR #b)`.
 
 ### Owner's live check (after PR 1 is deployed with the schema applied, and this PR is deployed)
 
-1. Open the site, sign in, search for a place type. 2. Tap **Save** on a result: the button reads **Saved** and the second tab reads **Want to try (1)**. 3. Reload the page: the tab still reads **Want to try (1)**. 4. Open the tab: the card is there, newest first. 5. Open the card, tap **Saved** in the overlay: the card leaves the list and the count drops to 0. 6. Open the site on another device signed in as you: the same list. An error line "Could not update Want to try. Try again." means the api refused: tell me, with the time, and I read the api log.
+1. Open the site, sign in, search for a place type. 2. Tap **Save** on a result: the button shows a check mark (**✓ Save**) and the second tab reads **Want to try (1)**. 3. Reload the page: the tab still reads **Want to try (1)**. 4. Open the tab: the card is there, newest first. 5. Open the card, tap **Saved** in the overlay: the card leaves the list and the count drops to 0. 6. Open the site on another device signed in as you: the same list. An error line "Could not update Want to try. Try again." means the api refused: tell me, with the time, and I read the api log.
