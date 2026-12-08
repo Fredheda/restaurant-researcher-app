@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
+from app.store.database import is_transient_connect_error
+
 SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
 FILE_NAME = re.compile(r"^\d{3}_[a-z0-9_]+\.sql$")
 GO_LINE = re.compile(r"^\s*go\s*$", re.IGNORECASE)
@@ -16,7 +18,6 @@ GO_WITH_ARGUMENT = re.compile(r"^\s*go\s+\S", re.IGNORECASE)
 
 SQL_SCOPE = "https://database.windows.net/.default"
 SQL_COPT_SS_ACCESS_TOKEN = 1256
-DATABASE_RESUMING = "40613"
 CONNECT_ATTEMPTS = 8
 CONNECT_WAIT_SECONDS = 15.0
 
@@ -126,12 +127,13 @@ def connect_with_retry(
     say: Callable[[str], None],
     sleep: Callable[[float], None],
     wait: float,
+    retriable: Callable[[Exception], bool],
 ) -> Any:
     for attempt in range(1, CONNECT_ATTEMPTS):
         try:
             return connect(conn_str)
         except Exception as exc:
-            if DATABASE_RESUMING not in str(exc):
+            if not retriable(exc):
                 raise
             say(f"database is resuming, attempt {attempt}/{CONNECT_ATTEMPTS}")
             sleep(wait)
@@ -261,7 +263,12 @@ def main(
     conn_str = f"Server={settings.server};Database={settings.database};Encrypt=yes;"
     try:
         conn = connect_with_retry(
-            connect, conn_str, lambda line: print(line, file=out), sleep, wait
+            connect,
+            conn_str,
+            lambda line: print(line, file=out),
+            sleep,
+            wait,
+            is_transient_connect_error,
         )
     except Exception as exc:
         message = scrub(str(exc), settings.server)
