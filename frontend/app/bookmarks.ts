@@ -19,12 +19,10 @@ export async function setBookmark(placeId: string, saved: boolean): Promise<void
 
 export type Tap = { place: PlaceResult; save: boolean };
 
-/** A list that arrives late, with the saves and removals tapped meanwhile applied on top. */
 export function mergeTaps(found: PlaceResult[], taps: Tap[]): PlaceResult[] {
   return taps.reduce((list, tap) => applyToggle(list, tap.place, tap.save), found);
 }
 
-/** The list after saving (newest first, or back at `index`) or removing a place. */
 export function applyToggle(
   list: PlaceResult[],
   place: PlaceResult,
