@@ -12,10 +12,10 @@
 ## TL;DR
 
 - Ships the browser side: a save button on each card and in the detail overlay, a `Want to try (n)` tab next to `Results` on the board, the list loaded when the page opens, optimistic updates with rollback and a short alert.
-- One PR, 16 files (1 new source, 4 edited source, 4 new unit-test files, 2 edited unit-test files, 1 new browser spec, 2 edited e2e files, 2 docs files), about 600 changed lines (about 440 of them tests). Tests first: 28 new unit cases and 2 browser tests.
+- One PR, 16 files (1 new source, 4 edited source, 4 new unit-test files, 2 edited unit-test files, 1 new browser spec, 2 edited e2e files, 2 docs files), about 700 changed lines (about 520 of them tests). Tests first: 35 new unit cases and 2 browser tests.
 - No new dependency, no proxy change (the web proxy stays `GET` and `POST` only), no backend change.
 - Owner actions: merge; after the Deploy of this PR, the live check in the spec (save, reload, list, remove, second device).
-- Cost: the saved tab triggers the Google photo calls described in the spec's "Cost" and question Q2; this PR changes no price.
+- Cost: every page open (not only opening the tab) loads the saved list and so triggers the Google photo calls described in the spec's "Cost" and question Q2; this PR changes no price.
 
 ## Cost estimate
 
@@ -32,7 +32,7 @@ No new paid call is written in this PR. Opening the page calls `GET /api/bookmar
 3. The proxy exports `GET` and `POST` only and needs a same-origin JSON body on `POST` (`rejectUnlessSameOriginJson`); `setBookmark` sends `content-type: application/json`.
 4. `page.test.tsx` stubbed `fetch` with an ordered list of answers; the page now also calls `GET /api/bookmarks` on mount, so that one test answers by URL.
 5. The fixture cards (two seeded demo places, chat-found demo places) are not rows in `rr.places`; saving one answers 404 and rolls back (spec decision 7).
-6. Verified 2026-12-08 on a scratch copy of `frontend/` with the repo's `node_modules` linked (no repo change): the new tests failed first (17 failed); with the code below 227 tests passed (199 existing plus 28 new), `tsc --noEmit` and `eslint app e2e` were clean, and the fake api's new routes answered correctly when started on a free local port and queried with `curl`. The browser test `bookmarks.spec.ts` was linted and type-checked, **not run** (the sandbox cannot start Chromium); the PR's `build` job runs it.
+6. Verified 2026-12-08 on a scratch copy of `frontend/` with the repo's `node_modules` linked (no repo change): the new tests failed first (17 failed on the first version of the tests, 3 on the audit's additions, 8 on the load-state tests added after the specialist's review); with the code below 234 tests passed (199 existing plus 35 new), `tsc --noEmit` and `eslint app e2e` were clean, removing the pending-tap guard and the merge of early taps each failed exactly the matching test, and the fake api's new routes answered correctly when started on a free local port and queried with `curl`. The browser test `bookmarks.spec.ts` was linted and type-checked, **not run** (the sandbox cannot start Chromium); the PR's `build` job runs it.
 
 ## Task 1: tests first
 
@@ -42,7 +42,7 @@ No new paid call is written in this PR. Opening the page calls `GET /api/bookmar
 
 ```ts
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyToggle, fetchBookmarks, setBookmark } from "./bookmarks";
+import { applyToggle, fetchBookmarks, mergeTaps, setBookmark } from "./bookmarks";
 import { PLACES } from "./fixtures/places";
 
 const [a, b, c] = PLACES;
@@ -80,6 +80,23 @@ describe("setBookmark", () => {
   it("rejects when the api refuses", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 404 })));
     await expect(setBookmark("p1", true)).rejects.toThrow("404");
+  });
+});
+
+describe("mergeTaps", () => {
+  it("applies the taps made before the list arrived on top of the list", () => {
+    const merged = mergeTaps(
+      [a, b],
+      [
+        { place: c, save: true },
+        { place: a, save: false },
+      ],
+    );
+    expect(merged.map((p) => p.id)).toEqual([c.id, b.id]);
+  });
+
+  it("returns the list as it is when nothing was tapped", () => {
+    expect(mergeTaps([a, b], [])).toEqual([a, b]);
   });
 });
 
@@ -234,6 +251,8 @@ function board(overrides: Partial<Parameters<typeof Board>[0]> = {}) {
     <Board
       places={[fogo]}
       savedPlaces={[sabor, padella]}
+      savedStatus="loaded"
+      onRetry={vi.fn()}
       tab="results"
       onTab={vi.fn()}
       onToggleSave={vi.fn()}
@@ -287,6 +306,23 @@ describe("Board tabs", () => {
     expect(onToggleSave).toHaveBeenCalledWith(fogo);
   });
 
+  it("shows no count and a loading line while the saved list loads", () => {
+    render(board({ tab: "saved", savedPlaces: [], savedStatus: "loading" }));
+    expect(screen.getByRole("tab", { name: "Want to try" })).toBeInTheDocument();
+    expect(screen.getByText("Loading your saved places…")).toBeInTheDocument();
+    expect(screen.queryByText(/nothing saved yet/i)).toBeNull();
+  });
+
+  it("says the load failed, with a retry, and never the empty text or a zero", async () => {
+    const onRetry = vi.fn();
+    render(board({ tab: "saved", savedPlaces: [], savedStatus: "failed", onRetry }));
+    expect(screen.getByRole("tab", { name: "Want to try" })).toBeInTheDocument();
+    expect(screen.getByText("Could not load your saved places.")).toBeInTheDocument();
+    expect(screen.queryByText(/nothing saved yet/i)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
   it("says so when nothing is saved yet", () => {
     render(board({ tab: "saved", savedPlaces: [] }));
     expect(screen.getByRole("tab", { name: "Want to try (0)" })).toBeInTheDocument();
@@ -299,7 +335,7 @@ describe("Board tabs", () => {
 
 ```tsx
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
@@ -448,10 +484,67 @@ describe("Page bookmarks", () => {
     expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("still works when the saved list cannot be loaded", async () => {
+  it("says the saved list could not be loaded, never shows it as empty, and loads it on retry", async () => {
+    let attempts = 0;
+    stubApi(() => {
+      attempts += 1;
+      return attempts === 1 ? Response.json({}, { status: 503 }) : Response.json({ places: [kept] });
+    });
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try" }));
+    expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
+    expect(screen.queryByText(/nothing saved yet/i)).toBeNull();
+    expect(screen.queryByRole("tab", { name: /\(0\)/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("tab", { name: "Want to try (1)" })).toBeInTheDocument();
+    expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load your saved places.")).toBeNull();
+  });
+
+  it("keeps a save tapped before the list arrived", async () => {
+    let release: (response: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => (release = resolve));
+    stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") {
+        return Response.json({ placeId: "found-one", saved: true });
+      }
+      if (url === "/api/bookmarks") return late;
+      return Response.json({ id: "s1", query: "q", places: [found] });
+    });
+    render(<Page />);
+    await searchFor("ramen");
+    await userEvent.click(await screen.findByRole("button", { name: "Save Found One to Want to try" }));
+    release(Response.json({ places: [kept] }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (2)" }));
+    const ids = screen.getAllByTestId(/^card-/).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual(["card-found-one", "card-kept-one"]);
+  });
+
+  it("ignores a second tap on a place while its request is still pending", async () => {
+    let release: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => (release = resolve));
+    const fetchMock = stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") return slow;
+      if (url === "/api/bookmarks") return Response.json({ places: [] });
+      return Response.json({ id: "s1", query: "q", places: [found] });
+    });
+    render(<Page />);
+    await searchFor("ramen");
+    const button = await screen.findByRole("button", { name: "Save Found One to Want to try" });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    const bookmarkBodies = () => bodies(fetchMock, "POST").filter((b) => "placeId" in b);
+    expect(bookmarkBodies()).toEqual([{ placeId: "found-one", saved: true }]);
+    await act(async () => release(Response.json({ placeId: "found-one", saved: true })));
+    await userEvent.click(screen.getByRole("button", { name: "Save Found One to Want to try" }));
+    await waitFor(() => expect(bookmarkBodies()).toHaveLength(2));
+    expect(bookmarkBodies()[1]).toEqual({ placeId: "found-one", saved: false });
+  });
+
+  it("still shows the results when the saved list cannot be loaded", async () => {
     stubApi(() => Response.json({}, { status: 503 }));
     render(<Page />);
-    expect(await screen.findByRole("tab", { name: "Want to try (0)" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Want to try" })).toBeInTheDocument();
     expect(screen.getByTestId("card-sabor-mayfair")).toBeInTheDocument();
   });
 });
@@ -462,6 +555,8 @@ describe("Page bookmarks", () => {
 ```tsx
 const tabProps = {
   savedPlaces: [],
+  savedStatus: "loaded" as const,
+  onRetry: vi.fn(),
   tab: "results" as const,
   onTab: vi.fn(),
   onToggleSave: vi.fn(),
@@ -493,7 +588,7 @@ and add `{...tabProps}` as the first prop of each of the three `<Board ...>` ren
 cd frontend && npx vitest run
 ```
 
-Expected: `17 failed` (the new test files; `bookmarks.test.ts` cannot import `./bookmarks`).
+Expected: failures in the four new test files (`bookmarks.test.ts` cannot import `./bookmarks`, so that whole file fails; the card, board and page tests fail on the missing buttons, tabs and states); the existing tests still pass.
 
 ## Task 2: the code
 
@@ -519,6 +614,13 @@ export async function setBookmark(placeId: string, saved: boolean): Promise<void
     body: JSON.stringify({ placeId, saved }),
   });
   if (!response.ok) throw new Error(`bookmark failed: ${response.status}`);
+}
+
+export type Tap = { place: PlaceResult; save: boolean };
+
+/** A list that arrives late, with the saves and removals tapped meanwhile applied on top. */
+export function mergeTaps(found: PlaceResult[], taps: Tap[]): PlaceResult[] {
+  return taps.reduce((list, tap) => applyToggle(list, tap.place, tap.save), found);
 }
 
 /** The list after saving (newest first, or back at `index`) or removing a place. */
@@ -690,6 +792,7 @@ import type { PlaceResult } from "./types";
 import { Card } from "./card";
 
 export type BoardTab = "results" | "saved";
+export type SavedStatus = "loading" | "failed" | "loaded";
 
 function tabClass(active: boolean): string {
   return `rounded-sm px-3 py-1 text-sm font-semibold ${
@@ -700,6 +803,8 @@ function tabClass(active: boolean): string {
 export function Board({
   places,
   savedPlaces,
+  savedStatus,
+  onRetry,
   tab,
   onTab,
   onToggleSave,
@@ -710,6 +815,8 @@ export function Board({
 }: {
   places: PlaceResult[];
   savedPlaces: PlaceResult[];
+  savedStatus: SavedStatus;
+  onRetry: () => void;
   tab: BoardTab;
   onTab: (tab: BoardTab) => void;
   onToggleSave: (place: PlaceResult) => void;
@@ -739,10 +846,23 @@ export function Board({
           onClick={() => onTab("saved")}
           className={tabClass(tab === "saved")}
         >
-          {`Want to try (${savedPlaces.length})`}
+          {savedStatus === "loaded" ? `Want to try (${savedPlaces.length})` : "Want to try"}
         </button>
       </div>
-      {shown.length === 0 ? (
+      {tab === "saved" && savedStatus === "loading" ? (
+        <p className="text-sm text-muted">Loading your saved places…</p>
+      ) : tab === "saved" && savedStatus === "failed" ? (
+        <div className="flex flex-col items-start gap-2 text-sm text-ink">
+          <p>Could not load your saved places.</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded-sm border border-hairline px-3 py-1 font-semibold"
+          >
+            Try again
+          </button>
+        </div>
+      ) : shown.length === 0 ? (
         <p className="text-sm text-muted">
           {tab === "results"
             ? "Ask about a place in the chat to add it to the board."
@@ -778,8 +898,8 @@ export function Board({
 ```
 
 - [ ] **Step 5: `frontend/app/page.tsx`.** Make these edits:
-  - `import { useState } from "react";` becomes `import { useEffect, useState } from "react";`.
-  - `import { Board } from "./board";` becomes `import { Board, type BoardTab } from "./board";`, and add `import { applyToggle, fetchBookmarks, setBookmark } from "./bookmarks";` on the next line.
+  - `import { useState } from "react";` becomes `import { useCallback, useEffect, useRef, useState } from "react";`.
+  - `import { Board } from "./board";` becomes `import { Board, type BoardTab, type SavedStatus } from "./board";`, and add `import { applyToggle, fetchBookmarks, mergeTaps, setBookmark, type Tap } from "./bookmarks";` on the next line.
   - In `showResults` and in `addPlace`, add `setTab("results");` as the first line of each function body (a new search, or a place the chat adds, returns the board to the Results tab).
   - Before `function addPlace(place: PlaceResult) {` insert:
     ```tsx
@@ -787,26 +907,53 @@ export function Board({
       const [tab, setTab] = useState<BoardTab>("results");
       const [saveFailed, setSaveFailed] = useState(false);
 
-      useEffect(() => {
-        let current = true;
-        fetchBookmarks()
-          .then((found) => current && setSaved(found))
-          .catch(() => undefined);
-        return () => {
-          current = false;
-        };
+      const [savedStatus, setSavedStatus] = useState<SavedStatus>("loading");
+      const mounted = useRef(true);
+      // Taps made before the list arrived, applied on top of it when it does.
+      const taps = useRef(new Map<string, Tap>());
+      const pending = useRef(new Set<string>());
+
+      const loadSaved = useCallback(async () => {
+        try {
+          const found = await fetchBookmarks();
+          if (!mounted.current) return;
+          setSaved(mergeTaps(found, [...taps.current.values()]));
+          taps.current.clear();
+          setSavedStatus("loaded");
+        } catch {
+          if (mounted.current) setSavedStatus("failed");
+        }
       }, []);
 
+      useEffect(() => {
+        mounted.current = true;
+        void loadSaved();
+        return () => {
+          mounted.current = false;
+        };
+      }, [loadSaved]);
+
+      function retryLoadSaved() {
+        setSavedStatus("loading");
+        void loadSaved();
+      }
+
       async function toggleSave(place: PlaceResult) {
+        if (pending.current.has(place.id)) return;
         const index = saved.findIndex((p) => p.id === place.id);
         const save = index === -1;
+        pending.current.add(place.id);
+        if (savedStatus !== "loaded") taps.current.set(place.id, { place, save });
         setSaveFailed(false);
         setSaved((prev) => applyToggle(prev, place, save));
         try {
           await setBookmark(place.id, save);
         } catch {
+          taps.current.delete(place.id);
           setSaved((prev) => applyToggle(prev, place, !save, index));
           setSaveFailed(true);
+        } finally {
+          pending.current.delete(place.id);
         }
       }
 
@@ -818,7 +965,7 @@ export function Board({
       const ratingPlace = known.find((p) => p.id === rating?.placeId) ?? null;
       const comparedPlaces = known.filter((p) => selectedIds.includes(p.id));
     ```
-  - In `<Board ...>` add `savedPlaces={saved}`, `tab={tab}`, `onTab={setTab}`, `onToggleSave={toggleSave}` after `places={places}`.
+  - In `<Board ...>` add `savedPlaces={saved}`, `savedStatus={savedStatus}`, `onRetry={retryLoadSaved}`, `tab={tab}`, `onTab={setTab}`, `onToggleSave={toggleSave}` after `places={places}`.
   - After `<ChatPanel onPlaceFound={addPlace} />` and its closing `</div>` (the `flex min-h-0 flex-1` row) insert:
     ```tsx
           {saveFailed && (
@@ -839,7 +986,7 @@ export function Board({
 cd frontend && npx vitest run
 ```
 
-Expected: `Test Files  29 passed (29)`, `Tests  227 passed (227)`.
+Expected: `Test Files  29 passed (29)`, `Tests  234 passed (234)`.
 
 ```bash
 cd frontend && npx tsc --noEmit && npm run lint && npm run build
@@ -897,7 +1044,7 @@ export const saveButton = (page: Page, placeName: string) =>
   page.getByRole("button", { name: `Save ${placeName} to Want to try` });
 export const savedTab = (page: Page, count: number) =>
   page.getByRole("tab", { name: `Want to try (${count})` });
-export const anySavedTab = (page: Page) => page.getByRole("tab", { name: /^Want to try \(\d+\)$/ });
+export const anySavedTab = (page: Page) => page.getByRole("tab", { name: /^Want to try/ });
 ```
 
 - [ ] **Step 3: `bookmarks.spec.ts`:**
@@ -906,28 +1053,33 @@ export const anySavedTab = (page: Page) => page.getByRole("tab", { name: /^Want 
 import { expect, test } from "@playwright/test";
 import { anySavedTab, card, saveButton, savedTab, searchInput } from "./selectors";
 
-// The fake api keeps the saved list for as long as it runs, for every test.
-test.afterEach(async ({ page }) => {
-  await page.request.post("/api/bookmarks", { data: { placeId: "ramen-one", saved: false } });
-});
+// Tests run in parallel against one fake api that keeps each user's saved list,
+// so the test that saves has a user of its own.
+test.describe("saving", () => {
+  test.use({ extraHTTPHeaders: { "x-ms-client-principal-id": "e2e-bookmarks" } });
 
-test("a saved result is on Want to try after a reload and can be removed from the list", async ({ page }) => {
-  await page.goto("/");
-  await searchInput(page).fill("ramen");
-  await searchInput(page).press("Enter");
-  await expect(card(page, "ramen-one")).toBeVisible();
-  await saveButton(page, "Ramen One").click();
-  await expect(savedTab(page, 1)).toBeVisible();
+  test.afterEach(async ({ page }) => {
+    await page.request.post("/api/bookmarks", { data: { placeId: "ramen-one", saved: false } });
+  });
 
-  await page.reload();
-  await expect(savedTab(page, 1)).toBeVisible();
-  await savedTab(page, 1).click();
-  await expect(card(page, "ramen-one")).toBeVisible();
-  await expect(card(page, "ramen-two")).toHaveCount(0);
+  test("a saved result is on Want to try after a reload and can be removed from the list", async ({ page }) => {
+    await page.goto("/");
+    await searchInput(page).fill("ramen");
+    await searchInput(page).press("Enter");
+    await expect(card(page, "ramen-one")).toBeVisible();
+    await saveButton(page, "Ramen One").click();
+    await expect(savedTab(page, 1)).toBeVisible();
 
-  await saveButton(page, "Ramen One").click();
-  await expect(savedTab(page, 0)).toBeVisible();
-  await expect(card(page, "ramen-one")).toHaveCount(0);
+    await page.reload();
+    await expect(savedTab(page, 1)).toBeVisible();
+    await savedTab(page, 1).click();
+    await expect(card(page, "ramen-one")).toBeVisible();
+    await expect(card(page, "ramen-two")).toHaveCount(0);
+
+    await saveButton(page, "Ramen One").click();
+    await expect(savedTab(page, 0)).toBeVisible();
+    await expect(card(page, "ramen-one")).toHaveCount(0);
+  });
 });
 
 test.describe("at 360 px", () => {
@@ -968,4 +1120,4 @@ Expected: no output. Then, where Chromium runs: `npm run build && npm run e2e` (
 
 ### Owner's live check (after PR 1 is deployed with the schema applied, and this PR is deployed)
 
-1. Open the site, sign in, search for a place type. 2. Tap **Save** on a result: the button shows a check mark (**✓ Save**) and the second tab reads **Want to try (1)**. 3. Reload the page: the tab still reads **Want to try (1)**. 4. Open the tab: the card is there, newest first. 5. Open the card, tap **Saved** in the overlay: the card leaves the list and the count drops to 0. 6. Open the site on another device signed in as you: the same list. An error line "Could not update Want to try. Try again." means the api refused: tell me, with the time, and I read the api log.
+1. Open the site, sign in, search for a place type. 2. Tap **Save** on a result: the button shows a check mark (**✓ Save**) and the second tab reads **Want to try (1)**. 3. Reload the page: the tab still reads **Want to try (1)**. 4. Open the tab: the card is there, newest first. 5. Open the card, tap **✓ Save** in the overlay (the button is filled while the place is saved): the card leaves the list and the count drops to 0. If the tab reads **Want to try** with no count and says "Could not load your saved places.", the database was waking: press **Try again**. 6. Open the site on another device signed in as you: the same list. An error line "Could not update Want to try. Try again." means the api refused: tell me, with the time, and I read the api log.
