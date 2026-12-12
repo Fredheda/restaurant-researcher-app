@@ -185,8 +185,13 @@ class SearchService:
             return None
         return (await self._cards([rows[place_id]], now))[0]
 
+    async def cards(self, cached: Sequence[CachedPlace]) -> list[dict[str, Any]]:
+        """Cards for place rows read from the store, in the given order."""
+        return await self._cards(cached, self._clock())
+
     async def drain(self) -> None:
-        """Wait for background saves (tests and shutdown)."""
+        """Wait for background saves (tests, shutdown, and a bookmark save,
+        which needs the place row of a search that has just answered)."""
         while self._pending:
             await asyncio.gather(*list(self._pending), return_exceptions=True)
 
