@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial
 - **Spec:** `docs/specs/2026-12-08-bookmarks.md`
-- **Status:** draft, for the specialist's approval
+- **Status:** approved by the specialist (RR-79 comment 12447); the owner's answers to Q1 to Q3 match the spec (2026-12-12)
 - **Date:** 2026-12-08
 - **Schematic:** `diagrams/2026-12-08-bookmarks-frontend.mmd`
 - **Order:** the second of the spec's PRs. Branched from `main` after PR 1 (`2026-12-08-bookmarks-backend.md`) has merged and been deployed, so the buttons have an api to call. Run each command from the worktree root unless it says `cd frontend`.

@@ -3,7 +3,7 @@
 - **Ticket:** RR-79 (holding ticket; the phase tickets replace it once this spec is approved)
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (schema, API and UI); the specialist approves spec and plans
-- **Status:** draft, for the specialist's approval
+- **Status:** approved by the specialist (RR-79 comment 12447), conditional on the owner's answers to Q1 to Q3, which came back as recommended (2026-12-12)
 - **Date:** 2026-12-08
 - **Plans:** `../plans/2026-12-08-bookmarks-backend.md` (PR 1), `../plans/2026-12-08-bookmarks-frontend.md` (PR 2); PR 3 (refresh of stale saved places) is planned only after question Q1 is answered
 - **Schematics:** `../plans/diagrams/2026-12-08-bookmarks-backend.mmd`, `../plans/diagrams/2026-12-08-bookmarks-frontend.mmd`
@@ -63,6 +63,14 @@ Backend (offline, red first): the in-memory store (newest first, saving again ke
 - Saved places keep whatever data the place row has; see Q1.
 
 ## Questions
+
+Answered by the owner on 2026-12-12 (items 695, 696 and 697), in his words: "695 A yes, 696 C, 697 grant".
+
+- **Q1: A.** A third PR refreshes a saved place older than 30 days with one Google Place Details call before the list answers. PR 2 (buttons and tab) ships before it.
+- **Q2: C.** Photos on the saved list as on results; switch to no photos if Cost Management shows the free allowance used up.
+- **Q3: the table-level grant.** `GRANT DELETE ON OBJECT::rr.bookmarks` for the backend identity, in `004_bookmarks.sql`, which the owner runs (gate A).
+
+The questions as asked follow.
 
 - **Q1 (policy and cost, owner via the specialist): stale saved places.** Google allows caching most place fields for 30 days; the place row of a saved place can be older, and the saved list shows it as stored (as a re-read of an old search already does). Options: A (recommended) PR 3 refreshes a saved place's row with one Place Details call when it is older than 30 days, before the list answers (cost above, tiny at this scale; needs a new client method and the Place Details field mask); B accept the stale card until the place shows up in a search again; C hide the Google fields of a stale card. PR 1 and PR 2 do not depend on the answer, but PR 2 should not be deployed with B unless the owner accepts it.
 - **Q2 (new cost, owner via the specialist): photos on the saved list.** A: same as results (cost above), B: no photo on the saved tab (the card already draws a gradient placeholder), C: A now, B if Cost Management shows the free cap used up. Recommendation C.
