@@ -177,7 +177,7 @@ class TimeoutCache:
 # Not testable offline; the statements stay trivial and are checked by the
 # live gate. The driver is synchronous, so every call runs in a thread.
 
-_PLACE_COLUMNS = (
+PLACE_COLUMNS = (
     "id, name, address, postcode, neighbourhood, lat, lng, rating, review_count,"
     " price_tier, open_now, photo_ref, type_label, types, hygiene_rating, fetched_at,"
     " hygiene_checked_at"
@@ -192,7 +192,7 @@ def _naive(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=None) if value is not None else None
 
 
-def _row_to_place(row: Sequence[Any]) -> CachedPlace:
+def row_to_place(row: Sequence[Any]) -> CachedPlace:
     google = GooglePlace(
         id=row[0],
         name=row[1],
@@ -235,10 +235,10 @@ class SqlPlaceCache:
 
         def work(cur: Any) -> dict[str, CachedPlace]:
             cur.execute(
-                f"SELECT {_PLACE_COLUMNS} FROM rr.places WHERE id IN ({marks})",
+                f"SELECT {PLACE_COLUMNS} FROM rr.places WHERE id IN ({marks})",
                 tuple(ids),
             )
-            return {row[0]: _row_to_place(row) for row in cur.fetchall()}
+            return {row[0]: row_to_place(row) for row in cur.fetchall()}
 
         return await self._run(work)
 
@@ -323,7 +323,7 @@ class SqlPlaceCache:
                     " price_tier = ?, open_now = ?, photo_ref = ?, type_label = ?,"
                     " types = ?, hygiene_rating = ?, fetched_at = ?,"
                     " hygiene_checked_at = ?"
-                    f" WHEN NOT MATCHED THEN INSERT ({_PLACE_COLUMNS})"
+                    f" WHEN NOT MATCHED THEN INSERT ({PLACE_COLUMNS})"
                     f" VALUES ({', '.join('?' for _ in values)});",
                     (p.id, *values[1:], *values),
                 )

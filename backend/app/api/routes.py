@@ -5,26 +5,35 @@
 - `GET /api/searches/{id}/events` is the progress stream for later phases;
   for now it only sends keep-alive comments, then closes after
   `sse_max_s` (the browser's EventSource reconnects).
+- `GET /api/bookmarks` returns `{places}`: the user's saved places as cards,
+  newest saved first. `POST /api/bookmarks` `{placeId, saved}` saves or
+  removes one place (idempotent) and returns `{placeId, saved}`; 404 for a
+  place the store has never seen. Both are private to the signed-in user.
 """
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StrictBool, StringConstraints
 
 from app.api.principal import principal_from_headers
 from app.places.service import SearchError
 from app.services import Services
+from app.store.cache import utcnow
 from app.store.users import Principal
 
 Query = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
 ]
 Origin = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+PlaceId = Annotated[str, StringConstraints(min_length=1, max_length=300)]
+
+logger = logging.getLogger(__name__)
 
 KEEPALIVE = ": keep-alive\n\n"
 
@@ -32,6 +41,11 @@ KEEPALIVE = ": keep-alive\n\n"
 class SearchRequest(BaseModel):
     query: Query
     origin: Origin | None = None
+
+
+class BookmarkRequest(BaseModel):
+    placeId: PlaceId
+    saved: StrictBool
 
 
 async def keepalive_stream(
@@ -82,6 +96,39 @@ def mount_api(app: FastAPI, services: Services) -> None:
         if result is None:
             return JSONResponse({"error": "not found"}, status_code=404)
         return result.to_json()
+
+    @router.get("/bookmarks")
+    async def list_bookmarks(principal: Principal = signed_in):
+        try:
+            saved = await asyncio.wait_for(
+                services.bookmarks.saved(principal.id), services.bookmark_timeout_s
+            )
+        except Exception as error:  # noqa: BLE001
+            logger.warning("bookmarks read failed: %s", type(error).__name__)
+            return JSONResponse({"error": "bookmarks unavailable"}, status_code=503)
+        return {"places": await services.search.cards([s.cached for s in saved])}
+
+    @router.post("/bookmarks")
+    async def set_bookmark(body: BookmarkRequest, principal: Principal = signed_in):
+        try:
+            if body.saved:
+                # A search saves its place rows in the background; wait, so a
+                # tap right after the answer finds the row.
+                await services.search.drain()
+                if not await asyncio.wait_for(
+                    services.bookmarks.save(principal.id, body.placeId, utcnow()),
+                    services.bookmark_timeout_s,
+                ):
+                    return JSONResponse({"error": "unknown place"}, status_code=404)
+            else:
+                await asyncio.wait_for(
+                    services.bookmarks.remove(principal.id, body.placeId),
+                    services.bookmark_timeout_s,
+                )
+        except Exception as error:  # noqa: BLE001
+            logger.warning("bookmark write failed: %s", type(error).__name__)
+            return JSONResponse({"error": "bookmarks unavailable"}, status_code=503)
+        return {"placeId": body.placeId, "saved": body.saved}
 
     @router.get("/searches/{search_id}/events")
     async def search_events(

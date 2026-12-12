@@ -13,6 +13,7 @@ from app.agent.server import AGENT_NAME, AGENT_PATH, ThreadOwners
 from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
+from app.store.bookmarks import InMemoryBookmarkStore
 from app.store.cache import InMemoryPlaceCache
 from app.store.users import InMemoryUserStore
 from tests.agent.scripted_model import Call, ScriptedChatModel
@@ -68,7 +69,11 @@ class Harness:
         self.places = FakePlaces([gplace("p1"), gplace("p2", rating=4.9)])
         self.cache = SlowSaveCache()
         self.search = SearchService(self.places, FakeFhrs(), self.cache)
-        self.services = Services(search=self.search, users=InMemoryUserStore())
+        self.services = Services(
+            search=self.search,
+            users=InMemoryUserStore(),
+            bookmarks=InMemoryBookmarkStore(self.cache.places),
+        )
         self.model = ScriptedChatModel(script=script)
         self.graph = build_graph(self.model, self.search)
         self.app = create_app("agent", self.services, graph=self.graph)

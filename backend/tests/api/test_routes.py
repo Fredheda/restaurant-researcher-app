@@ -7,6 +7,7 @@ from app.api.routes import keepalive_stream
 from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
+from app.store.bookmarks import InMemoryBookmarkStore
 from app.store.cache import InMemoryPlaceCache
 from app.store.users import InMemoryUserStore
 from tests.fakes import FakeFhrs, FakePlaces, gplace
@@ -23,6 +24,7 @@ class Harness:
         self.services = Services(
             search=self.search,
             users=self.users,
+            bookmarks=InMemoryBookmarkStore({}),
             keepalive_s=0.02,
             sse_max_s=sse_max_s,
         )

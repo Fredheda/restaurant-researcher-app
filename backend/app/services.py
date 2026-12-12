@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.places.service import SearchService
+from app.store.bookmarks import BookmarkStore
 from app.store.users import Principal, UserStore
 
 logger = logging.getLogger(__name__)
@@ -21,12 +22,15 @@ logger = logging.getLogger(__name__)
 class Services:
     search: SearchService
     users: UserStore
+    bookmarks: BookmarkStore
     # Local dev without Easy Auth: a fixed dev principal when headers are
     # absent. `load_settings` refuses it next to a real database.
     local: bool = False
     keepalive_s: float = 15.0
     # An events stream is closed after this long; the browser reconnects.
     sse_max_s: float = 1800.0
+    # A bookmark call that waits longer (a paused database resuming) answers 503.
+    bookmark_timeout_s: float = 20.0
     _pending: set[asyncio.Task[None]] = field(default_factory=set, repr=False)
 
     def touch(self, principal: Principal) -> None:

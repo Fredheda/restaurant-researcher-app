@@ -338,6 +338,7 @@ def test_dry_run_prints_names_only_without_variables_or_connection() -> None:
         "001_rr_schema.sql",
         "002_users.sql",
         "003_backend_identity.sql",
+        "004_bookmarks.sql",
     ]
     assert run.conn_strs == []
 
@@ -349,8 +350,8 @@ def test_check_prints_every_batch_without_variables_or_connection() -> None:
         line for line in run.out.getvalue().splitlines() if line.startswith("-- 0")
     ]
     assert headers[0] == "-- 001_rr_schema.sql batch 1/6"
-    assert headers[-1] == "-- 003_backend_identity.sql batch 2/2"
-    assert len(headers) == 9
+    assert headers[-1] == "-- 004_bookmarks.sql batch 3/3"
+    assert len(headers) == 12
     assert run.conn_strs == []
 
 
