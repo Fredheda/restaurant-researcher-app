@@ -1,0 +1,214 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import Page from "./page";
+import { PLACES } from "./fixtures/places";
+
+const found = { ...PLACES[2], id: "found-one", name: "Found One" };
+const kept = { ...PLACES[2], id: "kept-one", name: "Kept One" };
+
+type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
+
+function stubApi(handler: Handler) {
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+    Promise.resolve(handler(String(input), init)),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function bodies(fetchMock: ReturnType<typeof stubApi>, method: string) {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method === method)
+    .map(([, init]) => JSON.parse(String(init?.body)));
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function searchFor(text: string) {
+  await userEvent.type(screen.getByLabelText("Search places"), `${text}{Enter}`);
+}
+
+describe("Page bookmarks", () => {
+  it("loads the saved list when the page opens and shows it on the Want to try tab", async () => {
+    stubApi((url) =>
+      url === "/api/bookmarks" ? Response.json({ places: [kept] }) : Response.json({}, { status: 404 }),
+    );
+    render(<Page />);
+    const tab = await screen.findByRole("tab", { name: "Want to try (1)" });
+    await userEvent.click(tab);
+    expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
+    expect(screen.queryByTestId("card-sabor-mayfair")).toBeNull();
+  });
+
+  it("saves a result with one tap, counts it, and keeps it across a new search", async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") {
+        return Response.json({ placeId: "found-one", saved: true });
+      }
+      if (url === "/api/bookmarks") return Response.json({ places: [] });
+      return Response.json({ id: "s1", query: "q", places: [found] });
+    });
+    render(<Page />);
+    await searchFor("ramen");
+    const button = await screen.findByRole("button", { name: "Save Found One to Want to try" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("tab", { name: "Want to try (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Found One to Want to try" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(bodies(fetchMock, "POST").filter((b) => "placeId" in b)).toEqual([
+      { placeId: "found-one", saved: true },
+    ]);
+    await userEvent.click(screen.getByRole("tab", { name: "Want to try (1)" }));
+    expect(screen.getByTestId("card-found-one")).toBeInTheDocument();
+  });
+
+  it("removes a place from the list on the list itself", async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") {
+        return Response.json({ placeId: "kept-one", saved: false });
+      }
+      return Response.json({ places: [kept] });
+    });
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save Kept One to Want to try" }));
+    expect(await screen.findByRole("tab", { name: "Want to try (0)" })).toBeInTheDocument();
+    expect(screen.queryByTestId("card-kept-one")).toBeNull();
+    expect(screen.getByText(/nothing saved yet/i)).toBeInTheDocument();
+    expect(bodies(fetchMock, "POST")).toEqual([{ placeId: "kept-one", saved: false }]);
+  });
+
+  it("undoes a save the api refuses and says so", async () => {
+    stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") {
+        return Response.json({ error: "unknown place" }, { status: 404 });
+      }
+      if (url === "/api/bookmarks") return Response.json({ places: [] });
+      return Response.json({ id: "s1", query: "q", places: [found] });
+    });
+    render(<Page />);
+    await searchFor("ramen");
+    await userEvent.click(await screen.findByRole("button", { name: "Save Found One to Want to try" }));
+    expect(await screen.findByTestId("save-error")).toHaveTextContent(
+      "Could not update Want to try. Try again.",
+    );
+    expect(screen.getByRole("tab", { name: "Want to try (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Found One to Want to try" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("puts a place back where it was when removing it fails", async () => {
+    const a = { ...PLACES[2], id: "a", name: "Aaa" };
+    const b = { ...PLACES[2], id: "b", name: "Bbb" };
+    stubApi((url, init) =>
+      url === "/api/bookmarks" && init?.method === "POST"
+        ? Response.json({ error: "bookmarks unavailable" }, { status: 503 })
+        : Response.json({ places: [a, b] }),
+    );
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (2)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save Aaa to Want to try" }));
+    await screen.findByTestId("save-error");
+    const ids = screen.getAllByTestId(/^card-/).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual(["card-a", "card-b"]);
+  });
+
+  it("opens a saved place's detail view and saves from there", async () => {
+    const fetchMock = stubApi((url, init) =>
+      url === "/api/bookmarks" && init?.method === "POST"
+        ? Response.json({ placeId: "kept-one", saved: false })
+        : Response.json({ places: [kept] }),
+    );
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Kept One/ }));
+    const overlay = await screen.findByTestId("detail-overlay");
+    await userEvent.click(
+      overlay.querySelector('button[aria-pressed="true"]') as HTMLButtonElement,
+    );
+    await waitFor(() => expect(bodies(fetchMock, "POST")).toHaveLength(1));
+    expect(bodies(fetchMock, "POST")[0]).toEqual({ placeId: "kept-one", saved: false });
+  });
+
+  it("goes back to the results when a search answers while the saved tab is open", async () => {
+    stubApi((url) =>
+      url === "/api/bookmarks"
+        ? Response.json({ places: [kept] })
+        : Response.json({ id: "s1", query: "q", places: [found] }),
+    );
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (1)" }));
+    await searchFor("ramen");
+    expect(await screen.findByTestId("card-found-one")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says the saved list could not be loaded, never shows it as empty, and loads it on retry", async () => {
+    let attempts = 0;
+    stubApi(() => {
+      attempts += 1;
+      return attempts === 1 ? Response.json({}, { status: 503 }) : Response.json({ places: [kept] });
+    });
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try" }));
+    expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
+    expect(screen.queryByText(/nothing saved yet/i)).toBeNull();
+    expect(screen.queryByRole("tab", { name: /\(0\)/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("tab", { name: "Want to try (1)" })).toBeInTheDocument();
+    expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load your saved places.")).toBeNull();
+  });
+
+  it("keeps a save tapped before the list arrived", async () => {
+    let release: (response: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => (release = resolve));
+    stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") {
+        return Response.json({ placeId: "found-one", saved: true });
+      }
+      if (url === "/api/bookmarks") return late;
+      return Response.json({ id: "s1", query: "q", places: [found] });
+    });
+    render(<Page />);
+    await searchFor("ramen");
+    await userEvent.click(await screen.findByRole("button", { name: "Save Found One to Want to try" }));
+    release(Response.json({ places: [kept] }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (2)" }));
+    const ids = screen.getAllByTestId(/^card-/).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual(["card-found-one", "card-kept-one"]);
+  });
+
+  it("ignores a second tap on a place while its request is still pending", async () => {
+    let release: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => (release = resolve));
+    const fetchMock = stubApi((url, init) => {
+      if (url === "/api/bookmarks" && init?.method === "POST") return slow;
+      if (url === "/api/bookmarks") return Response.json({ places: [] });
+      return Response.json({ id: "s1", query: "q", places: [found] });
+    });
+    render(<Page />);
+    await searchFor("ramen");
+    const button = await screen.findByRole("button", { name: "Save Found One to Want to try" });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    const bookmarkBodies = () => bodies(fetchMock, "POST").filter((b) => "placeId" in b);
+    expect(bookmarkBodies()).toEqual([{ placeId: "found-one", saved: true }]);
+    await act(async () => release(Response.json({ placeId: "found-one", saved: true })));
+    await userEvent.click(screen.getByRole("button", { name: "Save Found One to Want to try" }));
+    await waitFor(() => expect(bookmarkBodies()).toHaveLength(2));
+    expect(bookmarkBodies()[1]).toEqual({ placeId: "found-one", saved: false });
+  });
+
+  it("still shows the results when the saved list cannot be loaded", async () => {
+    stubApi(() => Response.json({}, { status: 503 }));
+    render(<Page />);
+    expect(await screen.findByRole("tab", { name: "Want to try" })).toBeInTheDocument();
+    expect(screen.getByTestId("card-sabor-mayfair")).toBeInTheDocument();
+  });
+});

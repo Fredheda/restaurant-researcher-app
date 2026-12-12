@@ -1,32 +1,94 @@
 import type { PlaceResult } from "./types";
 import { Card } from "./card";
 
+export type BoardTab = "results" | "saved";
+export type SavedStatus = "loading" | "failed" | "loaded";
+
+function tabClass(active: boolean): string {
+  return `rounded-sm px-3 py-1 text-sm font-semibold ${
+    active ? "bg-ink text-paper" : "border border-hairline text-ink"
+  }`;
+}
+
 export function Board({
   places,
+  savedPlaces,
+  savedStatus,
+  onRetry,
+  tab,
+  onTab,
+  onToggleSave,
   selectedIds,
   onToggleSelect,
   onOpen,
   onCompare,
 }: {
   places: PlaceResult[];
+  savedPlaces: PlaceResult[];
+  savedStatus: SavedStatus;
+  onRetry: () => void;
+  tab: BoardTab;
+  onTab: (tab: BoardTab) => void;
+  onToggleSave: (place: PlaceResult) => void;
   selectedIds: string[];
   onToggleSelect: (id: string) => void;
   onOpen: (id: string) => void;
   onCompare: () => void;
 }) {
+  const savedIds = new Set(savedPlaces.map((p) => p.id));
+  const shown = tab === "results" ? places : savedPlaces;
   return (
     <div className="relative min-w-0 flex-1 overflow-y-auto bg-paper p-4 pb-24">
-      {places.length === 0 ? (
-        <p className="text-sm text-muted">Ask about a place in the chat to add it to the board.</p>
+      <div role="tablist" aria-label="Board" className="mb-3 flex gap-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "results"}
+          onClick={() => onTab("results")}
+          className={tabClass(tab === "results")}
+        >
+          Results
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "saved"}
+          onClick={() => onTab("saved")}
+          className={tabClass(tab === "saved")}
+        >
+          {savedStatus === "loaded" ? `Want to try (${savedPlaces.length})` : "Want to try"}
+        </button>
+      </div>
+      {tab === "saved" && savedStatus === "loading" ? (
+        <p className="text-sm text-muted">Loading your saved places…</p>
+      ) : tab === "saved" && savedStatus === "failed" ? (
+        <div className="flex flex-col items-start gap-2 text-sm text-ink">
+          <p>Could not load your saved places.</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded-sm border border-hairline px-3 py-1 font-semibold"
+          >
+            Try again
+          </button>
+        </div>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-muted">
+          {tab === "results"
+            ? "Ask about a place in the chat to add it to the board."
+            : "Nothing saved yet. Tap Save on a place to keep it here."}
+        </p>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {places.map((place) => (
+          {shown.map((place) => (
             <Card
               key={place.id}
               place={place}
               selected={selectedIds.includes(place.id)}
               onToggleSelect={onToggleSelect}
               onOpen={onOpen}
+              saved={savedIds.has(place.id)}
+              onToggleSave={onToggleSave}
             />
           ))}
         </div>

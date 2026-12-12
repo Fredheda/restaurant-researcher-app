@@ -1,7 +1,9 @@
 // A fake api for the browser tests: answers POST /api/searches with a fixed
 // result, but only for a request that carries the sign-in header the proxy
 // forwards (401 otherwise, like the real api). A query containing "slow" waits
-// 1.5 s; one containing "fail" gets 502. Port: E2E_API_PORT (default 3918).
+// 1.5 s; one containing "fail" gets 502. GET and POST /api/bookmarks keep a
+// per-user list in memory (404 for a place the searches never returned).
+// Port: E2E_API_PORT (default 3918).
 import { createServer } from "node:http";
 
 const port = Number(process.env.E2E_API_PORT ?? "3918");
@@ -26,9 +28,37 @@ function json(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+const known = [place("ramen-one", "Ramen One"), place("ramen-two", "Ramen Two")];
+// Saved places per signed-in user, newest first; they last as long as the server.
+const saved = new Map();
+
+function bookmarks(request, response) {
+  const user = request.headers["x-ms-client-principal-id"];
+  if (!user) return json(response, 401, { error: "sign-in required" });
+  if (request.method === "GET") return json(response, 200, { places: saved.get(user) ?? [] });
+  let raw = "";
+  request.on("data", (chunk) => (raw += chunk));
+  request.on("end", () => {
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return json(response, 422, { error: "invalid body" });
+    }
+    const found = known.find((p) => p.id === body.placeId);
+    if (body.saved === true && !found) return json(response, 404, { error: "unknown place" });
+    const rest = (saved.get(user) ?? []).filter((p) => p.id !== body.placeId);
+    saved.set(user, body.saved === true ? [found, ...rest] : rest);
+    json(response, 200, { placeId: body.placeId, saved: body.saved });
+  });
+}
+
 const server = createServer((request, response) => {
   if (request.method === "GET" && request.url === "/health") {
     return json(response, 200, { ok: true });
+  }
+  if (request.url === "/api/bookmarks" && ["GET", "POST"].includes(request.method ?? "")) {
+    return bookmarks(request, response);
   }
   if (request.method !== "POST" || request.url !== "/api/searches") {
     return json(response, 404, { error: "not found" });
@@ -50,7 +80,7 @@ const server = createServer((request, response) => {
       json(response, 200, {
         id: "fake-search",
         query,
-        places: [place("ramen-one", "Ramen One"), place("ramen-two", "Ramen Two")],
+        places: known,
       });
     if (query.includes("slow")) setTimeout(answer, 1500);
     else answer();

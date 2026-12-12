@@ -1,4 +1,5 @@
 import type { PlaceResult } from "./types";
+import { SaveButton } from "./card";
 import { HygieneBadge } from "./hygiene-badge";
 import { RouteMap } from "./route-map";
 
@@ -6,10 +7,14 @@ export function DetailOverlay({
   place,
   onClose,
   onRate,
+  saved = false,
+  onToggleSave,
 }: {
   place: PlaceResult;
   onClose: () => void;
   onRate: () => void;
+  saved?: boolean;
+  onToggleSave?: (place: PlaceResult) => void;
 }) {
   return (
     <div
@@ -28,9 +33,19 @@ export function DetailOverlay({
               {[place.type, place.neighbourhood, place.priceTier].filter(Boolean).join(" · ")}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-muted">
-            ✕
-          </button>
+          <div className="flex flex-shrink-0 items-center gap-3">
+            {onToggleSave && (
+              <SaveButton
+                place={place}
+                saved={saved}
+                onToggleSave={onToggleSave}
+                className="rounded-sm border border-hairline px-2 py-1 text-sm font-semibold"
+              />
+            )}
+            <button type="button" onClick={onClose} aria-label="Close" className="text-muted">
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

@@ -16,12 +16,17 @@ describe("Page shell", () => {
 
   it("replaces the seeded board with the search results and keeps it on an error", async () => {
     const found = { ...PLACES[2], id: "found-one", name: "Found One" };
+    const answers = [
+      Response.json({ id: "s1", query: "q", places: [found] }),
+      Response.json({ error: "x" }, { status: 502 }),
+    ];
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(Response.json({ id: "s1", query: "q", places: [found] }))
-        .mockResolvedValueOnce(Response.json({ error: "x" }, { status: 502 })),
+      vi.fn((input: RequestInfo | URL) =>
+        Promise.resolve(
+          String(input) === "/api/bookmarks" ? Response.json({ places: [] }) : answers.shift()!,
+        ),
+      ),
     );
     render(<Page />);
     await userEvent.type(screen.getByLabelText("Search places"), "ramen{Enter}");

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlaceResult } from "./types";
-import { Board } from "./board";
+import { Board, type BoardTab, type SavedStatus } from "./board";
+import { applyToggle, fetchBookmarks, mergeTaps, setBookmark, type Tap } from "./bookmarks";
 import { ChatPanel } from "./chat-panel";
 import { DetailOverlay } from "./detail-overlay";
 import { ComparePanel } from "./compare-panel";
@@ -28,11 +29,67 @@ export default function Page() {
   // The rating sheet is a demo until visits are stored (phase 3): Save closes it.
   const [rating, setRating] = useState<{ placeId: string; today: string } | null>(null);
 
+  const [saved, setSaved] = useState<PlaceResult[]>([]);
+  const [tab, setTab] = useState<BoardTab>("results");
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  const [savedStatus, setSavedStatus] = useState<SavedStatus>("loading");
+  const mounted = useRef(true);
+  // Taps made before the list arrived, applied on top of it when it does.
+  const taps = useRef(new Map<string, Tap>());
+  const pending = useRef(new Set<string>());
+
+  const loadSaved = useCallback(async () => {
+    try {
+      const found = await fetchBookmarks();
+      if (!mounted.current) return;
+      setSaved(mergeTaps(found, [...taps.current.values()]));
+      taps.current.clear();
+      setSavedStatus("loaded");
+    } catch {
+      if (mounted.current) setSavedStatus("failed");
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    void loadSaved();
+    return () => {
+      mounted.current = false;
+    };
+  }, [loadSaved]);
+
+  function retryLoadSaved() {
+    setSavedStatus("loading");
+    void loadSaved();
+  }
+
+  async function toggleSave(place: PlaceResult) {
+    if (pending.current.has(place.id)) return;
+    const index = saved.findIndex((p) => p.id === place.id);
+    const save = index === -1;
+    pending.current.add(place.id);
+    if (savedStatus !== "loaded") taps.current.set(place.id, { place, save });
+    setSaveFailed(false);
+    setSaved((prev) => applyToggle(prev, place, save));
+    try {
+      await setBookmark(place.id, save);
+    } catch {
+      taps.current.delete(place.id);
+      setSaved((prev) => applyToggle(prev, place, !save, index));
+      setSaveFailed(true);
+    } finally {
+      pending.current.delete(place.id);
+    }
+  }
+
   function addPlace(place: PlaceResult) {
+    setTab("results");
     setPlaces((prev) => (prev.some((p) => p.id === place.id) ? prev : [...prev, place]));
   }
 
   function showResults(found: PlaceResult[]) {
+    setTab("results");
     setPlaces(found);
     setSelectedIds([]);
     setOpenId(null);
@@ -45,9 +102,10 @@ export default function Page() {
     );
   }
 
-  const openPlace = places.find((p) => p.id === openId) ?? null;
-  const ratingPlace = places.find((p) => p.id === rating?.placeId) ?? null;
-  const comparedPlaces = places.filter((p) => selectedIds.includes(p.id));
+  const known = [...places, ...saved.filter((s) => !places.some((p) => p.id === s.id))];
+  const openPlace = known.find((p) => p.id === openId) ?? null;
+  const ratingPlace = known.find((p) => p.id === rating?.placeId) ?? null;
+  const comparedPlaces = known.filter((p) => selectedIds.includes(p.id));
 
   return (
     <div className="flex h-dvh flex-col">
@@ -61,6 +119,12 @@ export default function Page() {
       <div className="flex min-h-0 flex-1">
         <Board
           places={places}
+          savedPlaces={saved}
+          savedStatus={savedStatus}
+          onRetry={retryLoadSaved}
+          tab={tab}
+          onTab={setTab}
+          onToggleSave={toggleSave}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}
           onOpen={setOpenId}
@@ -68,10 +132,21 @@ export default function Page() {
         />
         <ChatPanel onPlaceFound={addPlace} />
       </div>
+      {saveFailed && (
+        <p
+          role="alert"
+          data-testid="save-error"
+          className="fixed bottom-3 left-3 z-40 rounded-sm bg-surface px-3 py-2 text-sm text-ink shadow"
+        >
+          Could not update Want to try. Try again.
+        </p>
+      )}
       {openPlace && (
         <DetailOverlay
           place={openPlace}
           onClose={() => setOpenId(null)}
+          saved={saved.some((s) => s.id === openPlace.id)}
+          onToggleSave={toggleSave}
           onRate={() =>
             setRating({ placeId: openPlace.id, today: new Date().toISOString().slice(0, 10) })
           }
