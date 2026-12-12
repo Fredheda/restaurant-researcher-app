@@ -1,0 +1,38 @@
+flowchart TB
+  subgraph browser["Browser"]
+    UI["Board: Want to try tab, save buttons (plan 2)"]
+  end
+
+  subgraph web["Web app"]
+    PROXY["/api/* proxy: GET and POST only (unchanged)"]
+  end
+
+  subgraph backend["Backend api app"]
+    ROUTES["api/routes.py: GET and POST /api/bookmarks"]
+    SERVICES["services.py: bookmarks field"]
+    BSTORE["store/bookmarks.py: BookmarkStore, in-memory and SQL"]
+    SEARCH["places/service.py: cards(), drain()"]
+    CACHE["store/cache.py: PLACE_COLUMNS, row_to_place shared"]
+    MAIN["main.py: wiring"]
+  end
+
+  subgraph data["Data (owner applies 004 first)"]
+    BM[("rr.bookmarks: user, place, saved_at")]
+    PLACES[("rr.places (unchanged)")]
+  end
+
+  UI --> PROXY --> ROUTES
+  ROUTES --> SERVICES --> BSTORE
+  ROUTES -->|"cards, wait for background saves"| SEARCH
+  BSTORE --> BM
+  BSTORE -->|"join for the saved list"| PLACES
+  BSTORE --> CACHE
+  MAIN --> SERVICES
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class BSTORE,BM new
+  class ROUTES,SERVICES,SEARCH,CACHE,MAIN changed
+  class UI,PROXY,PLACES unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged"]:::unchanged

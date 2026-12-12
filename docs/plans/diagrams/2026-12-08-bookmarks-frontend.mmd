@@ -1,0 +1,29 @@
+flowchart TB
+  subgraph browser["Browser (frontend/app)"]
+    PAGE["page.tsx: saved list, tab, toggleSave, error"]
+    BOARD["board.tsx: Results / Want to try tabs"]
+    CARD["card.tsx: save button"]
+    OVERLAY["detail-overlay.tsx: save button"]
+    CLIENT["bookmarks.ts: fetchBookmarks, setBookmark, applyToggle"]
+  end
+
+  subgraph web["Web app"]
+    PROXY["/api/* proxy: GET and POST only (unchanged)"]
+  end
+
+  subgraph backend["Backend api app (plan 1)"]
+    API["GET and POST /api/bookmarks"]
+  end
+
+  PAGE --> BOARD --> CARD
+  PAGE --> OVERLAY
+  PAGE --> CLIENT
+  CLIENT -->|"fetch"| PROXY --> API
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class CLIENT new
+  class PAGE,BOARD,CARD,OVERLAY changed
+  class PROXY,API unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged"]:::unchanged
