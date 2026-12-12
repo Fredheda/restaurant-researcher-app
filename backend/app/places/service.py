@@ -186,7 +186,6 @@ class SearchService:
         return (await self._cards([rows[place_id]], now))[0]
 
     async def cards(self, cached: Sequence[CachedPlace]) -> list[dict[str, Any]]:
-        """Cards for place rows read from the store, in the given order."""
         return await self._cards(cached, self._clock())
 
     async def drain(self) -> None:
