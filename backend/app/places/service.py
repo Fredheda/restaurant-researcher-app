@@ -39,6 +39,10 @@ PHOTO_TTL = timedelta(hours=1)
 MIN_REVIEWS = 10
 MIN_RESULTS = 5
 LOOKUP_TIMEOUT_S = 1.0
+# Only for a caller that waits for the save (the agent). A background save has
+# no limit: the connect retry bounds it, and cancelling the wait would not stop
+# its thread, only report a save that still lands as failed.
+SAVE_TIMEOUT_S = 20.0
 RECENT_SEARCHES = 200
 # Column sizes of rr.searches; a longer value would abort the save.
 MAX_QUERY = 300
@@ -73,8 +77,7 @@ def search_key(query: str, origin: str | None) -> str:
 
 
 def parse_origin(origin: str | None) -> LatLng | None:
-    """A "lat,lng" origin biases the search; any other text is ignored until
-    the routes phase adds a geocoder."""
+    """A "lat,lng" origin biases the search; any other text is ignored."""
     match = _LAT_LNG.match(origin or "")
     if not match:
         return None
@@ -145,9 +148,9 @@ class SearchService:
         self._remember(stored, cached)
         saved: bool | None = None
         if wait_for_save:
-            saved = await self._save(stored, cached)
+            saved = await self._save(stored, cached, SAVE_TIMEOUT_S)
         else:
-            task = asyncio.create_task(self._save(stored, cached))
+            task = asyncio.create_task(self._save(stored, cached, None))
             self._pending.add(task)
             task.add_done_callback(self._pending.discard)
         return Search(stored.id, query, await self._cards(cached, now), saved)
@@ -193,8 +196,6 @@ class SearchService:
         which needs the place row of a search that has just answered)."""
         while self._pending:
             await asyncio.gather(*list(self._pending), return_exceptions=True)
-
-    # --- steps -------------------------------------------------------------
 
     async def _from_stored_search(
         self, key: str, now: datetime
@@ -243,9 +244,19 @@ class SearchService:
             return CachedPlace(place, None, now, None)
         return CachedPlace(place, rating, now, now)
 
-    async def _save(self, stored: StoredSearch, cached: list[CachedPlace]) -> bool:
+    async def _save(
+        self, stored: StoredSearch, cached: list[CachedPlace], limit: float | None
+    ) -> bool:
         try:
-            await self._cache.save(stored, cached)
+            await asyncio.wait_for(self._cache.save(stored, cached), limit)
+        except TimeoutError:
+            if limit is None:
+                logger.warning("cache save failed: TimeoutError")
+            else:
+                logger.warning(
+                    "cache save not finished after %.0f s; it may still land", limit
+                )
+            return False
         except Exception as error:  # noqa: BLE001 - the answer is already out
             logger.warning("cache save failed: %s", type(error).__name__)
             return False

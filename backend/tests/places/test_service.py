@@ -1,8 +1,10 @@
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.places import service as service_module
 from app.places.models import LatLng
 from app.places.service import SearchError, SearchService, search_key
 from app.store.cache import CachedPlace, InMemoryPlaceCache, TimeoutCache
@@ -10,6 +12,17 @@ from tests.fakes import FakeFhrs, FakePlaces, gplace
 from tests.store.test_cache import RaisingCache, SlowCache
 
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+
+
+class ThreadedSaveCache(InMemoryPlaceCache):
+    async def save(self, search, places) -> None:
+        def write() -> None:
+            time.sleep(0.2)
+            for cached in places:
+                self.places[cached.place.id] = cached
+            self.searches[search.id] = search
+
+        await asyncio.to_thread(write)
 
 
 class Clock:
@@ -105,7 +118,6 @@ async def test_place_rows_older_than_30_days_are_refreshed() -> None:
     assert fhrs.calls == ["Place old"]
     assert by_id["old"]["hygieneRating"] == 5
     assert by_id["new"]["hygieneRating"] == 4
-    # Both rows now hold the Google data fetched just now.
     assert cache.places["old"].fetched_at == T0
     assert cache.places["new"].fetched_at == T0
 
@@ -180,6 +192,34 @@ async def test_wait_for_save_still_answers_when_save_fails() -> None:
     result = await service.search("ramen", None, "alice", wait_for_save=True)
     assert result.places
     assert result.saved is False
+
+
+async def test_a_background_save_is_not_cut_short_and_drain_waits_for_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(service_module, "SAVE_TIMEOUT_S", 0.05)
+    cache = ThreadedSaveCache()
+    service, _, _, _, _ = make(cache=cache)
+    result = await service.search("ramen", None, "alice")
+    assert await cache.get_search_by_id(result.id, "alice") is None
+    await service.drain()
+    assert await cache.get_search_by_id(result.id, "alice") is not None
+
+
+async def test_wait_for_save_gives_up_at_the_limit_and_the_write_still_lands(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(service_module, "SAVE_TIMEOUT_S", 0.05)
+    cache = ThreadedSaveCache()
+    service, _, _, _, _ = make(cache=cache)
+    result = await service.search("ramen", None, "alice", wait_for_save=True)
+    assert result.saved is False
+    assert "may still land" in caplog.text
+    for _ in range(40):
+        if await cache.get_search_by_id(result.id, "alice") is not None:
+            break
+        await asyncio.sleep(0.05)
+    assert await cache.get_search_by_id(result.id, "alice") is not None
 
 
 async def test_ranking_rating_then_review_count_unrated_last() -> None:
