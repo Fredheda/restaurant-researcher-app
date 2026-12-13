@@ -77,8 +77,7 @@ def search_key(query: str, origin: str | None) -> str:
 
 
 def parse_origin(origin: str | None) -> LatLng | None:
-    """A "lat,lng" origin biases the search; any other text is ignored until
-    the routes phase adds a geocoder."""
+    """A "lat,lng" origin biases the search; any other text is ignored."""
     match = _LAT_LNG.match(origin or "")
     if not match:
         return None
@@ -197,8 +196,6 @@ class SearchService:
         which needs the place row of a search that has just answered)."""
         while self._pending:
             await asyncio.gather(*list(self._pending), return_exceptions=True)
-
-    # --- steps -------------------------------------------------------------
 
     async def _from_stored_search(
         self, key: str, now: datetime

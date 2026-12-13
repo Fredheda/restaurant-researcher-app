@@ -118,7 +118,6 @@ async def test_place_rows_older_than_30_days_are_refreshed() -> None:
     assert fhrs.calls == ["Place old"]
     assert by_id["old"]["hygieneRating"] == 5
     assert by_id["new"]["hygieneRating"] == 4
-    # Both rows now hold the Google data fetched just now.
     assert cache.places["old"].fetched_at == T0
     assert cache.places["new"].fetched_at == T0
 

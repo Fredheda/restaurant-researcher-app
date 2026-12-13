@@ -171,9 +171,7 @@ class TimeoutCache:
         await self._inner.save(search, places)
 
 
-# --- SQL -----------------------------------------------------------------
-# Not testable offline; the statements stay trivial and are checked by the
-# live gate. The driver is synchronous, so every call runs in a thread.
+# The SQL driver is synchronous, so every call runs in a thread.
 
 PLACE_COLUMNS = (
     "id, name, address, postcode, neighbourhood, lat, lng, rating, review_count,"
