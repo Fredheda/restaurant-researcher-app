@@ -2,7 +2,7 @@
 
 - **Ticket:** RR-88
 - **Tier:** small; the coordinator reviews spec and plan
-- **Status:** draft
+- **Status:** in progress
 - **Date:** 2026-12-13
 - **Plan:** `../plans/2026-12-13-google-attribution.md`
 
