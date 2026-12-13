@@ -10,7 +10,7 @@
 
 ## TL;DR
 
-- `APP_ENV=local` sends every SQL query to `rr_dev` and is refused in a deployed app; all else stays on `rr`.
+- `APP_ENV=local` sends every SQL query to `rr_dev` and is refused in a deployed app. Outside a deployed app the database settings need it, so only deployed apps use `rr`.
 - `./scripts/apply-schema.sh --dev` builds `rr_dev` from the same scripts, without grants; `--verify --dev` fails on any access.
 - One PR, 15 files. Tests first. No new dependency, no Bicep change, no deploy.
 - Owner actions: merge; run `--dev` and `--verify --dev` once; the local-run live check.
@@ -29,7 +29,7 @@ No new Azure resource and no new paid call type. `rr_dev` lives in the existing 
 1. `rr.` appears only in `backend/app/store/{cache,users,bookmarks}.py`, `backend/sql/` and `backend/tools/apply_schema.py`.
 2. `CONTAINER_APP_NAME` is added by Azure Container Apps to every app (Microsoft Learn, "Manage environment variables", built-in variables, 2026-12-13). `infra/main.bicep` sets `AZURE_CLIENT_ID` on both backend apps and no `APP_ENV`.
 3. No existing test builds a SQL store directly, so a required `schema` argument breaks none.
-4. Verified on a scratch copy of `backend/` (2026-12-13): the new tests failed first; then 213 passed, `ruff` and `pyright` clean. Before the index-guard edit the dev-apply test failed: unscoped guards find the `rr` index and skip the `rr_dev` one.
+4. Verified on a scratch copy of `backend/` (2026-12-13): the new tests failed first; then 215 passed, `ruff` and `pyright` clean. Before the index-guard edit the dev-apply test failed: unscoped guards find the `rr` index and skip the `rr_dev` one.
 
 Work on branch `rr-84-code` from `origin/main`. Commands run from the repo root unless they say `cd backend`.
 
@@ -79,7 +79,10 @@ class RecordingConnection:
 
 @pytest.mark.parametrize(
     ("extra", "schema", "other"),
-    [({"APP_ENV": "local"}, "rr_dev", "rr"), ({}, "rr", "rr_dev")],
+    [
+        ({"APP_ENV": "local"}, "rr_dev", "rr"),
+        ({"CONTAINER_APP_NAME": "api"}, "rr", "rr_dev"),
+    ],
 )
 async def test_every_query_stays_in_the_schema_of_the_run(
     monkeypatch: pytest.MonkeyPatch, extra: dict[str, str], schema: str, other: str
@@ -118,6 +121,26 @@ def test_local_mode_in_a_deployed_app_is_refused(marker: str) -> None:
     env = {"GOOGLE_PLACES_API_KEY": "k", "APP_ENV": "local", marker: "x"}
     with pytest.raises(ConfigError, match="APP_ENV=local"):
         load_settings(env, "api")
+
+
+@pytest.mark.parametrize("extra", [{}, {"AZURE_CLIENT_ID": "x"}])
+def test_a_database_outside_a_deployed_app_needs_local_mode(
+    extra: dict[str, str],
+) -> None:
+    env = {"GOOGLE_PLACES_API_KEY": "k", "SQL_SERVER": "s", "SQL_DATABASE": "d"}
+    with pytest.raises(ConfigError, match="APP_ENV=local"):
+        load_settings({**env, **extra}, "api")
+```
+
+  In `backend/tests/test_build.py`, `test_with_sql_server_the_stores_are_sql_behind_timeouts`, the `env` becomes:
+
+```python
+    env = {
+        **BASE,
+        "SQL_SERVER": "srv",
+        "SQL_DATABASE": "db",
+        "CONTAINER_APP_NAME": "api",
+    }
 ```
 
 - [ ] **Step 3:** `backend/tests/test_apply_schema.py`:
@@ -217,7 +240,7 @@ def test_dev_verify_fails_when_anyone_was_given_access_to_rr_dev(
 ```
 
 - [ ] **Step 4:** `cd backend && poetry run pytest -q` — expected: collection error for `tests/test_apply_schema.py` (`cannot import name 'DEV_ACCESS_QUERY'`).
-- [ ] **Step 5:** `cd backend && poetry run pytest -q tests/store/test_schema.py tests/api/test_principal.py` — expected: `4 failed, 6 passed`.
+- [ ] **Step 5:** `cd backend && poetry run pytest -q tests/store/test_schema.py tests/api/test_principal.py` — expected: `6 failed, 6 passed`.
 
 ## Task 2: the switch and the stores
 
@@ -251,6 +274,14 @@ with
     deployed = env.get("CONTAINER_APP_NAME") or env.get("AZURE_CLIENT_ID")
     if app_env == "local" and deployed:
         raise ConfigError("APP_ENV=local is refused in a deployed app")
+```
+
+and after the two lines that raise `SQL_DATABASE is required when SQL_SERVER is set` add
+
+```python
+    # Only the platform variable counts: a laptop may well set AZURE_CLIENT_ID.
+    if sql_server and app_env != "local" and not env.get("CONTAINER_APP_NAME"):
+        raise ConfigError("SQL_SERVER needs APP_ENV=local outside a deployed app")
 ```
 
 - [ ] **Step 3:** `backend/app/main.py`, in `build_services` replace the `cache = TimeoutCache(...)`, `users = ...` and `bookmarks = ...` statements of the SQL branch with
@@ -530,7 +561,7 @@ and after `        print(f"Target database: {settings.database}", file=out)` add
 ```
 
 - [ ] **Step 4:** `scripts/apply-schema.sh`: the usage comment becomes `# Usage: ./scripts/apply-schema.sh [--dry-run | --check | --verify] [--dev]`.
-- [ ] **Step 5:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `213 passed`, `All checks passed!`, `46 files already formatted`, `0 errors`.
+- [ ] **Step 5:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `215 passed`, `All checks passed!`, `46 files already formatted`, `0 errors`.
 - [ ] **Step 6:** `./scripts/apply-schema.sh --dry-run --dev` — expected: `001_rr_schema.sql`, `002_users.sql`, `004_bookmarks.sql`. `./scripts/apply-schema.sh --check --dev | grep -c -E 'GRANT|rr\.'` — expected: `0`.
 
 ## Task 4: docs
@@ -538,7 +569,7 @@ and after `        print(f"Target database: {settings.database}", file=out)` add
 - [ ] **Step 1:** `docs/development.md`, replace the two table rows with
 
 ```markdown
-| `SQL_SERVER`, `SQL_DATABASE` | optional | Azure SQL cache and user store (schema `rr`, or `rr_dev` with `APP_ENV=local`); unset means in memory |
+| `SQL_SERVER`, `SQL_DATABASE` | optional | Azure SQL cache and user store (schema `rr` in a deployed app, `rr_dev` with `APP_ENV=local`; outside a deployed app they are refused without `APP_ENV=local`); unset means in memory |
 ```
 
 ```markdown

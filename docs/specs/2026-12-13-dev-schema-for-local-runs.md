@@ -23,13 +23,14 @@ There is one database for the live site and for local runs. `APP_ENV=local` is r
 
 1. **The switch is `APP_ENV`.** `local` selects `rr_dev`; anything else selects `rr`. Each SQL store takes the schema as a required argument, so a store cannot be built without choosing one.
 2. **`APP_ENV=local` is now allowed with SQL, and refused in a deployed app:** when `CONTAINER_APP_NAME` (set by Azure Container Apps itself) or `AZURE_CLIENT_ID` (set by `infra/main.bicep`) is present. This replaces "refused when `SQL_SERVER` is set" as the guard on the dev user.
+   **Outside a deployed app the database settings are accepted only with `APP_ENV=local`** (owner decision): without `CONTAINER_APP_NAME`, `SQL_SERVER` and no `APP_ENV=local` is refused. `AZURE_CLIENT_ID` does not count here, because a laptop may set it. No local app run can reach `rr`; the schema tool reads its own settings and is unaffected.
 3. **One set of SQL scripts.** `--dev` renames `rr` to `rr_dev` and drops every batch that contains `GRANT`, `DENY`, `REVOKE`, `CREATE USER` or `ALTER ROLE` anywhere, or names the apps' identity. A new table therefore reaches both schemas from one script. The three index guards are scoped to their table; today they match the index name anywhere, so `rr_dev` would get no indexes.
 4. **Who may touch `rr_dev`:** only the database's administrators (the owner's Entra login). No grant, to the apps' identity or anyone else. `./scripts/apply-schema.sh --verify --dev` looks at every database principal and fails on a grant on `rr_dev` or one of its objects, a database-wide permission other than `CONNECT` and `VIEW ...`, or a role other than `db_owner` (whose members are administrators and are printed). It also fails when `rr_dev` has no tables. `--dev` runs the same access check after it applies.
 5. **Deployed apps cannot select the dev schema**, three ways: the configuration is refused there; `infra/main.bicep` sets no `APP_ENV` (no change); and the apps' identity has no right on `rr_dev`, so even a changed configuration could read and write nothing.
 
 ## What protects the live rows
 
-The code, not the database. A local run connects with the owner's login, which is an administrator and can reach `rr`. The protection is that every query takes its schema from the one switch, and a test runs every SQL store method and fails if a statement names the other schema.
+The code, not the database. A local run connects with the owner's login, which is an administrator and can reach `rr`. The protection is that a local app starts with the database only in local mode, every query takes its schema from the one switch, and a test runs every SQL store method and fails if a statement names the other schema.
 
 Rejected:
 
@@ -48,7 +49,7 @@ Auth: none new. Data: the same database, one new schema. Subdomain, external key
 
 - `rr_dev` has its own place cache, so a local search does not reuse what the live site cached and may repeat a Google call.
 - A local run wakes the database like any visit does.
-- A local run without `APP_ENV=local` but with SQL settings still targets `rr`, as today, and still needs the Easy Auth headers: it answers `401`.
+- A local run without `APP_ENV=local` but with SQL settings does not start: the settings are refused.
 - A local run covers search and saved places, not the chat: `frontend/app/api/copilotkit` answers `401` without the sign-in header, also with `ALLOW_ANONYMOUS`.
 - The local run of the saved-places PR (#99) needs this change on its branch (a merge of `main` into it) before it starts.
 
