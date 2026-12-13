@@ -12,7 +12,7 @@
 
 - `APP_ENV=local` sends every SQL query to `rr_dev` and is refused in a deployed app. Outside a deployed app the database settings need it, so only deployed apps use `rr`.
 - `./scripts/apply-schema.sh --dev` builds `rr_dev` from the same scripts, without grants; `--verify --dev` fails on any access.
-- One PR, 15 files. Tests first. No new dependency, no Bicep change, no deploy.
+- One PR, 16 files. Tests first. No new dependency, no Bicep change, no deploy.
 - Owner actions: merge; run `--dev` and `--verify --dev` once; the local-run live check.
 - Cost: none new (no new resource).
 
