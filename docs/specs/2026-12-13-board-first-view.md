@@ -3,7 +3,7 @@
 - **Ticket:** RR-86
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small (frontend only; coordinator review)
-- **Status:** draft
+- **Status:** done (PR #106)
 - **Date:** 2026-12-13
 - **Plan:** `../plans/2026-12-13-board-first-view.md`
 

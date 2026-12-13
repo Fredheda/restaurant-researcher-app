@@ -6,7 +6,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small
 - **Spec:** `docs/specs/2026-12-13-board-first-view.md`
-- **Status:** draft
+- **Status:** done (PR #106)
 - **Date:** 2026-12-13
 - **Schematic:** `diagrams/2026-12-13-board-first-view.mmd`
 
@@ -450,7 +450,7 @@ and after `await expect(chatInput(page)).toBeHidden();` (the one following `clos
 ## Task 4: Docs and gates
 
 - [x] **Step 1: `README.md`.** In "The current phase is frontend first." replace `Chat replies and the seeded cards come from built-in demo fixtures` with `Chat replies come from built-in demo fixtures`. In "The app is a single Next.js page." replace `and replaces the board with the places the api returns.` with `and shows the places the api returns; the field's × button or Esc clears them. The board opens on the saved places, or on a search prompt when there are none.`
-- [ ] **Step 2:** Set `Status: done (PR #n)` in this plan and the spec; `git add README.md docs && git commit -m "RR-86: docs"`
-- [ ] **Step 3:** `./scripts/ci-local.sh`. Expected: green up to `actionlint`, which already fails on `main` with the local shellcheck in untouched workflow files.
-- [ ] **Step 4:** Run `auditing-branch-changes`; open a draft PR; after its CI, `gh pr ready`; wait for checks and the AI review.
+- [x] **Step 2:** Set `Status: done (PR #n)` in this plan and the spec; `git add README.md docs && git commit -m "RR-86: docs"`
+- [x] **Step 3:** `./scripts/ci-local.sh`. Expected: green up to `actionlint`, which already fails on `main` with the local shellcheck in untouched workflow files.
+- [x] **Step 4:** Run `auditing-branch-changes`; open a draft PR; after its CI, `gh pr ready`; wait for checks and the AI review.
 - [ ] **Step 5: Owner gate (local run or merge).** Open the site: no demo cards. Search, press `×`: back to the saved list or the prompt. Search again, press Esc: the same.
