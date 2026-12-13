@@ -185,6 +185,7 @@ export default function Page() {
       {ratingPlace && rating && (
         <RatingSheet
           placeName={ratingPlace.name}
+          fromGoogle={ratingPlace.source === "google"}
           initial={visitDraftFor(ratingPlace, rating.today)}
           onSave={() => setRating(null)}
           onClose={() => setRating(null)}

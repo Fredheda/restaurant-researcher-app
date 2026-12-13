@@ -22,6 +22,7 @@ The app shows Google Places data without a map. Google then requires the words "
 | Card | Bottom line "Photo: {author} · Google Maps"; "Google Maps" alone when there is no author or no photo |
 | Detail view | "Google Maps" in the Overview section |
 | Compare | "Google Maps" under the table when any compared place is from Google |
+| Rating sheet | "Google Maps" under the place name (added in review) |
 | Fixture places (chat demo) | Nothing |
 
 - The author's name links to their Google Maps profile. On a card with a photo, "Google Maps" links to that photo on Google Maps.

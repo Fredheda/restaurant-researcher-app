@@ -251,6 +251,14 @@ describe("Page bookmarks", () => {
     return within(screen.getByTestId("detail-overlay"));
   }
 
+  it("names Google Maps on the rating sheet of a place from Google", async () => {
+    stubApi(() => Response.json({ places: [older] }));
+    render(<Page />);
+    const overlay = await openCard("kept-one");
+    await userEvent.click(overlay.getByRole("button", { name: "Rate this visit" }));
+    expect(within(screen.getByRole("dialog")).getByText("Google Maps")).toBeInTheDocument();
+  });
+
   it("refreshes a saved place in the open view and on the list", async () => {
     stubApi((url) =>
       url === "/api/bookmarks/refresh" ? Response.json({ place: fresh }) : Response.json({ places: [older] }),
