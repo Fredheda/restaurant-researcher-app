@@ -17,16 +17,44 @@ function Shimmer({ width }: { width: string }) {
   );
 }
 
+export function SaveButton({
+  place,
+  saved,
+  onToggleSave,
+  className,
+}: {
+  place: PlaceResult;
+  saved: boolean;
+  onToggleSave: (place: PlaceResult) => void;
+  className: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={saved}
+      aria-label={`Save ${place.name} to Want to try`}
+      onClick={() => onToggleSave(place)}
+      className={`${className} ${saved ? "bg-ink text-paper" : "bg-surface/90 text-ink"}`}
+    >
+      {saved ? "✓ Save" : "Save"}
+    </button>
+  );
+}
+
 export function Card({
   place,
   selected,
   onToggleSelect,
   onOpen,
+  saved = false,
+  onToggleSave,
 }: {
   place: PlaceResult;
   selected: boolean;
   onToggleSelect: (id: string) => void;
   onOpen: (id: string) => void;
+  saved?: boolean;
+  onToggleSave?: (place: PlaceResult) => void;
 }) {
   const stars = ratingBadge(place.overview);
   const route = routeSummary(place.journey);
@@ -92,6 +120,14 @@ export function Card({
           </span>
         )}
       </button>
+      {onToggleSave && (
+        <SaveButton
+          place={place}
+          saved={saved}
+          onToggleSave={onToggleSave}
+          className="absolute top-2 left-2 rounded-sm px-1.5 py-0.5 text-xs font-semibold"
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 # Deployment
 
-The app is served at restaurants.frederikheda.com, behind Entra Easy Auth. Until the first infra deploy creates the api and agent apps it is frontend only: the chat and the seeded cards are stub data, and the header search calls the backend through `/api/*`, which answers "unavailable".
+The app is served at restaurants.frederikheda.com, behind Entra Easy Auth. Until the first infra deploy creates the api and agent apps it is frontend only: the chat and the seeded cards are stub data, and the header search and the save buttons call the backend through `/api/*`, which answers "unavailable".
 
 ## What is running
 
