@@ -3,6 +3,7 @@
 - **Ticket:** RR-84
 - **Repo:** `restaurant-researcher-app`
 - **Spec:** `docs/specs/2026-12-13-dev-schema-for-local-runs.md`
+- **Tier:** non-trivial
 - **Status:** draft, waiting for specialist approval
 - **Date:** 2026-12-13
 - **Schematic:** `diagrams/2026-12-13-dev-schema-for-local-runs.mmd`
@@ -28,7 +29,7 @@ No new Azure resource and no new paid call type. `rr_dev` lives in the existing 
 1. `rr.` appears only in `backend/app/store/{cache,users,bookmarks}.py`, `backend/sql/` and `backend/tools/apply_schema.py`.
 2. `CONTAINER_APP_NAME` is added by Azure Container Apps to every app (Microsoft Learn, "Manage environment variables", built-in variables, 2026-12-13). `infra/main.bicep` sets `AZURE_CLIENT_ID` on both backend apps and no `APP_ENV`.
 3. No existing test builds a SQL store directly, so a required `schema` argument breaks none.
-4. Verified on a scratch copy of `backend/` (2026-12-13): the new tests failed first; then 207 passed, `ruff` and `pyright` clean. Before the index-guard edit the dev-apply test failed: unscoped guards find the `rr` index and skip the `rr_dev` one.
+4. Verified on a scratch copy of `backend/` (2026-12-13): the new tests failed first; then 213 passed, `ruff` and `pyright` clean. Before the index-guard edit the dev-apply test failed: unscoped guards find the `rr` index and skip the `rr_dev` one.
 
 Work on branch `rr-84-code` from `origin/main`. Commands run from the repo root unless they say `cd backend`.
 
@@ -121,16 +122,19 @@ def test_local_mode_in_a_deployed_app_is_refused(marker: str) -> None:
 
 - [ ] **Step 3:** `backend/tests/test_apply_schema.py`:
   - add `DEV_ACCESS_QUERY,` to the `from tools.apply_schema import (...)` list, after `DATABASE_NAME_QUERY,`;
-  - in `FakeCursor.execute` replace `        elif sql == TABLE_COUNTS_QUERY:` with
+  - in `FakeCursor.execute` replace the whole `elif sql == TABLE_COUNTS_QUERY:` branch with
 
 ```python
         elif sql == DEV_ACCESS_QUERY:
             self.description = [("name",), ("permission_name",), ("state_desc",)]
             self.rows = self.conn.access
         elif "row_count" in sql:
+            self.description = [("table_name",), ("row_count",)]
+            self.rows = self.conn.tables
 ```
 
-  - in `FakeConnection.__init__` add the parameter `access: list[tuple[str, str, str]] | None = None,` after `grants`, and the line `self.access = access or []` after `self.grants = ...`;
+  - in `FakeConnection.__init__` add the parameters `access: list[tuple[str, str, str]] | None = None,` and `tables: list[tuple[str, int]] | None = None,` after `grants`, and after `self.grants = ...` the lines `self.access = access or []` and `self.tables = [("users", 2)] if tables is None else tables`;
+  - in `test_run_applies_batches_in_order_on_one_connection_and_closes_it` add `"Target schema: rr",` after `"Target database: appdb",`;
   - in `test_verify_queries_are_read_only` replace the `for` line with
 
 ```python
@@ -149,6 +153,7 @@ def test_dev_apply_builds_every_table_and_index_in_rr_dev_and_grants_nothing() -
     live = "\n".join(Run(["--check"], {}).out.getvalue().splitlines())
     run = Run(["--dev"], ENV)
     assert run.code == 0
+    assert "Target schema: rr_dev" in run.out.getvalue()
     dev = "\n".join(run.conn.executed)
     tables = re.findall(r"CREATE TABLE rr\.(\w+)", live)
     assert tables
@@ -162,13 +167,43 @@ def test_dev_apply_builds_every_table_and_index_in_rr_dev_and_grants_nothing() -
 
 
 @pytest.mark.parametrize(
+    "batch",
+    [
+        "IF 1 = 1 GRANT SELECT ON SCHEMA::rr TO [someone];",
+        "EXEC('GRANT SELECT ON rr.a TO [someone]');",
+        f"EXEC sp_addrolemember 'db_datareader', '{BACKEND_IDENTITY}';",
+    ],
+)
+def test_dev_apply_drops_a_batch_that_could_give_access(
+    tmp_path: Path, batch: str
+) -> None:
+    write_sql(tmp_path, {"001_a.sql": f"CREATE TABLE rr.a (x INT);\nGO\n{batch}"})
+    run = Run(["--dev"], ENV, sql_dir=tmp_path)
+    assert run.conn.executed == ["CREATE TABLE rr_dev.a (x INT);", DEV_ACCESS_QUERY]
+
+
+def test_dev_apply_fails_when_the_database_already_gives_access() -> None:
+    access = [(BACKEND_IDENTITY, "SELECT", "GRANT")]
+    run = Run(["--dev"], ENV, conn=FakeConnection(access=access))
+    assert run.code == 1
+    assert "UNEXPECTED access" in run.err.getvalue()
+
+
+def test_dev_verify_fails_when_rr_dev_has_no_tables() -> None:
+    run = Run(["--verify", "--dev"], ENV, conn=FakeConnection(tables=[]))
+    assert run.code == 1
+    assert "no tables in rr_dev" in run.err.getvalue()
+
+
+@pytest.mark.parametrize(
     ("access", "code"),
     [
         ([], 0),
         ([(BACKEND_IDENTITY, "SELECT", "DENY")], 0),
+        ([("admin", "db_owner", "ROLE")], 0),
         ([(BACKEND_IDENTITY, "SELECT", "GRANT")], 1),
         ([("public", "SELECT", "GRANT_WITH_GRANT_OPTION")], 1),
-        ([(BACKEND_IDENTITY, "db_datareader", "ROLE")], 1),
+        ([("someone", "db_datareader", "ROLE")], 1),
     ],
 )
 def test_dev_verify_fails_when_anyone_was_given_access_to_rr_dev(
@@ -178,6 +213,7 @@ def test_dev_verify_fails_when_anyone_was_given_access_to_rr_dev(
     assert run.code == code
     assert ("UNEXPECTED access" in run.err.getvalue()) is bool(code)
     assert "SCHEMA_ID('rr_dev')" in run.conn.executed[1]
+    assert BACKEND_IDENTITY not in run.conn.executed[1]
 ```
 
 - [ ] **Step 4:** `cd backend && poetry run pytest -q` — expected: collection error for `tests/test_apply_schema.py` (`cannot import name 'DEV_ACCESS_QUERY'`).
@@ -363,26 +399,24 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_bookmarks_user'
 ```python
 LIVE_NAME = re.compile(rf"\b{LIVE_SCHEMA}\b")
 ACCESS_STATEMENT = re.compile(
-    r"^\s*(GRANT|DENY|REVOKE|CREATE USER|ALTER ROLE)\b",
-    re.IGNORECASE | re.MULTILINE,
+    r"\b(GRANT|DENY|REVOKE|CREATE\s+USER|ALTER\s+ROLE)\b", re.IGNORECASE
 )
 DEV_TABLE_COUNTS_QUERY = LIVE_NAME.sub(DEV_SCHEMA, TABLE_COUNTS_QUERY)
-# Everything that would let someone other than the database's admins use the
-# dev schema: a grant on it or on one of its objects, or a role or database-wide
-# permission held by the deployed apps' identity.
+# Everything that would let a principal use the dev schema without being a
+# database admin: a grant on it or on one of its objects, a database-wide
+# permission other than connecting and viewing definitions, or a role.
 DEV_ACCESS_QUERY = (
     "SELECT pr.name, pe.permission_name, pe.state_desc "
     "FROM sys.database_permissions pe JOIN sys.database_principals pr "
     "ON pr.principal_id = pe.grantee_principal_id "
     f"WHERE (pe.class = 3 AND pe.major_id = SCHEMA_ID('{DEV_SCHEMA}')) "
     f"OR (pe.class = 1 AND OBJECT_SCHEMA_NAME(pe.major_id) = '{DEV_SCHEMA}') "
-    f"OR (pe.class = 0 AND pr.name = '{BACKEND_IDENTITY}' "
-    "AND pe.permission_name <> 'CONNECT') "
+    "OR (pe.class = 0 AND pe.permission_name <> 'CONNECT' "
+    "AND pe.permission_name NOT LIKE 'VIEW %') "
     "UNION ALL SELECT m.name, r.name, 'ROLE' "
     "FROM sys.database_role_members rm "
     "JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id "
-    "JOIN sys.database_principals m ON m.principal_id = rm.member_principal_id "
-    f"WHERE m.name = '{BACKEND_IDENTITY}'"
+    "JOIN sys.database_principals m ON m.principal_id = rm.member_principal_id"
 )
 ```
 
@@ -397,7 +431,7 @@ def dev_plan(plan: Plan) -> Plan:
             [
                 LIVE_NAME.sub(DEV_SCHEMA, batch)
                 for batch in batches
-                if not ACCESS_STATEMENT.search(batch)
+                if not ACCESS_STATEMENT.search(batch) and BACKEND_IDENTITY not in batch
             ],
         )
         for name, batches in plan
@@ -408,22 +442,36 @@ def dev_plan(plan: Plan) -> Plan:
 Before `def read_settings` add
 
 ```python
-def verify_dev(conn: Any, out: TextIO, err: TextIO) -> int:
-    database = execute(conn, DATABASE_NAME_QUERY)
-    name = database[1][0][0] if database else "unknown"
-    print(f"Connected. Database reached: {name}", file=out)
+def check_dev_access(conn: Any, out: TextIO, err: TextIO) -> int:
     access = execute(conn, DEV_ACCESS_QUERY)
-    counts = execute(conn, DEV_TABLE_COUNTS_QUERY)
-    for result in (access, counts):
-        if result is not None:
-            print_rows(result, out)
+    if access is None:
+        return 0
+    print_rows(access, out)
     given = sorted(
-        {row[0] for row in (access[1] if access else []) if row[2] != "DENY"}
+        {
+            name
+            for name, permission, state in access[1]
+            if state != "DENY" and (state, permission) != ("ROLE", "db_owner")
+        }
     )
     if given:
         print(f"UNEXPECTED access to {DEV_SCHEMA}: {', '.join(given)}", file=err)
         return 1
     return 0
+
+
+def verify_dev(conn: Any, out: TextIO, err: TextIO) -> int:
+    database = execute(conn, DATABASE_NAME_QUERY)
+    name = database[1][0][0] if database else "unknown"
+    print(f"Connected. Database reached: {name}", file=out)
+    code = check_dev_access(conn, out, err)
+    counts = execute(conn, DEV_TABLE_COUNTS_QUERY)
+    if counts is not None:
+        print_rows(counts, out)
+    if not counts or not counts[1]:
+        print(f"MISSING: no tables in {DEV_SCHEMA}; run --dev first", file=err)
+        return 1
+    return code
 ```
 
 Replace `parse_mode` with
@@ -466,10 +514,23 @@ after the `try/except SchemaError` block that loads the plan add
         plan = dev_plan(plan)
 ```
 
-and replace `            return verify(conn, out, err)` with `            return (verify_dev if dev else verify)(conn, out, err)`.
+replace `            return verify(conn, out, err)` with `            return (verify_dev if dev else verify)(conn, out, err)`, replace `        return apply_plan(conn, plan, settings, out, err)` with
+
+```python
+        code = apply_plan(conn, plan, settings, out, err)
+        if code == 0 and dev:
+            return check_dev_access(conn, out, err)
+        return code
+```
+
+and after `        print(f"Target database: {settings.database}", file=out)` add
+
+```python
+        print(f"Target schema: {DEV_SCHEMA if dev else LIVE_SCHEMA}", file=out)
+```
 
 - [ ] **Step 4:** `scripts/apply-schema.sh`: the usage comment becomes `# Usage: ./scripts/apply-schema.sh [--dry-run | --check | --verify] [--dev]`.
-- [ ] **Step 5:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `207 passed`, `All checks passed!`, `46 files already formatted`, `0 errors`.
+- [ ] **Step 5:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `213 passed`, `All checks passed!`, `46 files already formatted`, `0 errors`.
 - [ ] **Step 6:** `./scripts/apply-schema.sh --dry-run --dev` — expected: `001_rr_schema.sql`, `002_users.sql`, `004_bookmarks.sql`. `./scripts/apply-schema.sh --check --dev | grep -c -E 'GRANT|rr\.'` — expected: `0`.
 
 ## Task 4: docs
@@ -505,5 +566,5 @@ and from `frontend/`: `API_URL=http://127.0.0.1:8000 ALLOW_ANONYMOUS=true npm ru
 
 - [ ] Set this plan's and the spec's `Status` to `done (PR #n)`.
 - [ ] Branch audit (`auditing-branch-changes`), `./scripts/ci-local.sh`, draft PR with `Comments:` lines for `backend/app/store/database.py` (why the dev schema is safe), `backend/app/config.py` (who sets the variable), `backend/tools/apply_schema.py` (what the query must catch), ready after the draft CI, hand over.
-- [ ] **Owner gate 1** (after merge, `SQL_SERVER` and `SQL_DATABASE` in the shell): `./scripts/apply-schema.sh --dev` ends `done: 9 batches in 3 files`; `./scripts/apply-schema.sh --verify --dev` shows no access rows, the five tables, exit 0.
+- [ ] **Owner gate 1** (after merge, `SQL_SERVER` and `SQL_DATABASE` in the shell): `./scripts/apply-schema.sh --dev` prints `Target schema: rr_dev` and `done: 9 batches in 3 files`, then the access check, exit 0; `./scripts/apply-schema.sh --verify --dev` shows no access rows except `db_owner` members, the five tables, exit 0.
 - [ ] **Owner gate 2** (local run, the spec's "Live check"): a search and a Save work without any header; `--verify --dev` shows rows; `--verify` shows the same `bookmarks` count as before.
