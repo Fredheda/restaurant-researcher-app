@@ -1,0 +1,16 @@
+flowchart TB
+    subgraph browser [Browser]
+        B[Open button stretched over the card]
+        C[Compare, Save, credit links above it]
+        D[Detail view]
+        B --> D
+        C --> C
+    end
+    classDef changed fill:#ffe8b3,stroke:#8a6d00
+    classDef same fill:#eeeeee,stroke:#888888
+    class B,C changed
+    class D same
+    subgraph legend [Legend]
+        L2[changed]:::changed
+        L3[unchanged]:::same
+    end
