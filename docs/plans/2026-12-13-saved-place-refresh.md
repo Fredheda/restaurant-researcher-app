@@ -376,7 +376,7 @@ and the loop in `save` becomes:
                 self._upsert_place(cur, cached)
 ```
 
-`backend/app/places/service.py`: add `from dataclasses import replace` to the imports (`dataclass` is already imported from there: `from dataclasses import dataclass, replace`). Add to `SearchService` after `cards`:
+`backend/app/places/service.py`: change `from dataclasses import dataclass` to `from dataclasses import dataclass, replace`. Add to `SearchService` after `cards`:
 
 ```python
     async def refresh(self, row: CachedPlace) -> CachedPlace:
