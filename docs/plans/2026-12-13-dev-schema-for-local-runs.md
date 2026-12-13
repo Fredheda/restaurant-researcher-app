@@ -597,5 +597,6 @@ and from `frontend/`: `API_URL=http://127.0.0.1:8000 ALLOW_ANONYMOUS=true npm ru
 
 - [ ] Set this plan's and the spec's `Status` to `done (PR #n)`.
 - [ ] Branch audit (`auditing-branch-changes`), `./scripts/ci-local.sh`, draft PR with `Comments:` lines for `backend/app/store/database.py` (why the dev schema is safe), `backend/app/config.py` (who sets the variable), `backend/tools/apply_schema.py` (what the query must catch), ready after the draft CI, hand over.
+- [ ] **Next Deploy:** the deployed apps now refuse to start without `CONTAINER_APP_NAME`. Microsoft Learn documents it, and its presence in the two apps is first proved by this Deploy's health check. A revision failing with "SQL_SERVER needs APP_ENV=local outside a deployed app" means it is missing; the previous revision keeps serving.
 - [ ] **Owner gate 1** (after merge, `SQL_SERVER` and `SQL_DATABASE` in the shell): `./scripts/apply-schema.sh --dev` prints `Target schema: rr_dev` and `done: 9 batches in 3 files`, then the access check, exit 0; `./scripts/apply-schema.sh --verify --dev` shows no access rows except `db_owner` members, the five tables, exit 0.
 - [ ] **Owner gate 2** (local run, the spec's "Live check"): a search and a Save work without any header; `--verify --dev` shows rows; `--verify` shows the same `bookmarks` count as before.

@@ -57,6 +57,8 @@ Auth: none new. Data: the same database, one new schema. Subdomain, external key
 
 Nothing was run against Azure. The dev batches and the `--verify --dev` query are checked offline only; the owner's two commands above are their first live run.
 
+The deployed apps now refuse to start without `CONTAINER_APP_NAME`. Microsoft Learn documents it, and its presence in the two apps is first proved by the next Deploy's health check. A revision failing with "SQL_SERVER needs APP_ENV=local outside a deployed app" means it is missing; the previous revision keeps serving.
+
 ## Live check (owner)
 
 Start a local run with `APP_ENV=local`, search, tap Save. Then `./scripts/apply-schema.sh --verify --dev` shows rows in `rr_dev`, and `./scripts/apply-schema.sh --verify` shows the same `bookmarks` count in `rr` as before the run.
