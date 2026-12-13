@@ -4,7 +4,7 @@
 # OpenSSL (`brew install openssl@3`). Agents run only --dry-run and --check,
 # which are offline.
 #
-# Usage: ./scripts/apply-schema.sh [--dry-run | --check | --verify]
+# Usage: ./scripts/apply-schema.sh [--dry-run | --check | --verify] [--dev]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/macos-openssl.sh

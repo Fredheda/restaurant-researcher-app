@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from app.store.database import is_transient_connect_error
+from app.store.database import DEV_SCHEMA, LIVE_SCHEMA, is_transient_connect_error
 
 SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
 FILE_NAME = re.compile(r"^\d{3}_[a-z0-9_]+\.sql$")
@@ -37,6 +37,27 @@ SCHEMA_GRANTS_QUERY = (
     "ON pr.principal_id = pe.grantee_principal_id "
     "WHERE pe.class = 3 AND pe.major_id = SCHEMA_ID('rr') "
     "ORDER BY pr.name, pe.permission_name"
+)
+LIVE_NAME = re.compile(rf"\b{LIVE_SCHEMA}\b")
+ACCESS_STATEMENT = re.compile(
+    r"\b(GRANT|DENY|REVOKE|CREATE\s+USER|ALTER\s+ROLE)\b", re.IGNORECASE
+)
+DEV_TABLE_COUNTS_QUERY = LIVE_NAME.sub(DEV_SCHEMA, TABLE_COUNTS_QUERY)
+# Everything that would let a principal use the dev schema without being a
+# database admin: a grant on it or on one of its objects, a database-wide
+# permission other than connecting and viewing definitions, or a role.
+DEV_ACCESS_QUERY = (
+    "SELECT pr.name, pe.permission_name, pe.state_desc "
+    "FROM sys.database_permissions pe JOIN sys.database_principals pr "
+    "ON pr.principal_id = pe.grantee_principal_id "
+    f"WHERE (pe.class = 3 AND pe.major_id = SCHEMA_ID('{DEV_SCHEMA}')) "
+    f"OR (pe.class = 1 AND OBJECT_SCHEMA_NAME(pe.major_id) = '{DEV_SCHEMA}') "
+    "OR (pe.class = 0 AND pe.permission_name <> 'CONNECT' "
+    "AND pe.permission_name NOT LIKE 'VIEW %') "
+    "UNION ALL SELECT m.name, r.name, 'ROLE' "
+    "FROM sys.database_role_members rm "
+    "JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id "
+    "JOIN sys.database_principals m ON m.principal_id = rm.member_principal_id"
 )
 
 Connect = Callable[[str], Any]
@@ -98,6 +119,22 @@ def load_plan(directory: Path) -> Plan:
         (path.name, split_batches(path.read_text(encoding="utf-8"), path.name))
         for path in list_sql_files(directory)
     ]
+
+
+def dev_plan(plan: Plan) -> Plan:
+    """The same tables and indexes in the dev schema, without any grant."""
+    renamed = [
+        (
+            name,
+            [
+                LIVE_NAME.sub(DEV_SCHEMA, batch)
+                for batch in batches
+                if not ACCESS_STATEMENT.search(batch) and BACKEND_IDENTITY not in batch
+            ],
+        )
+        for name, batches in plan
+    ]
+    return [(name, batches) for name, batches in renamed if batches]
 
 
 def scrub(message: str, server: str) -> str:
@@ -204,6 +241,38 @@ def verify(conn: Any, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+def check_dev_access(conn: Any, out: TextIO, err: TextIO) -> int:
+    access = execute(conn, DEV_ACCESS_QUERY)
+    if access is None:
+        return 0
+    print_rows(access, out)
+    given = sorted(
+        {
+            name
+            for name, permission, state in access[1]
+            if state != "DENY" and (state, permission) != ("ROLE", "db_owner")
+        }
+    )
+    if given:
+        print(f"UNEXPECTED access to {DEV_SCHEMA}: {', '.join(given)}", file=err)
+        return 1
+    return 0
+
+
+def verify_dev(conn: Any, out: TextIO, err: TextIO) -> int:
+    database = execute(conn, DATABASE_NAME_QUERY)
+    name = database[1][0][0] if database else "unknown"
+    print(f"Connected. Database reached: {name}", file=out)
+    code = check_dev_access(conn, out, err)
+    counts = execute(conn, DEV_TABLE_COUNTS_QUERY)
+    if counts is not None:
+        print_rows(counts, out)
+    if not counts or not counts[1]:
+        print(f"MISSING: no tables in {DEV_SCHEMA}; run --dev first", file=err)
+        return 1
+    return code
+
+
 def read_settings(env: Mapping[str, str]) -> Settings | list[str]:
     missing = [key for key in ("SQL_SERVER", "SQL_DATABASE") if not env.get(key)]
     if missing:
@@ -211,15 +280,17 @@ def read_settings(env: Mapping[str, str]) -> Settings | list[str]:
     return Settings(server=env["SQL_SERVER"], database=env["SQL_DATABASE"])
 
 
-def parse_mode(argv: Sequence[str]) -> str | None:
+def parse_mode(argv: Sequence[str]) -> tuple[str, bool] | None:
     parser = argparse.ArgumentParser(prog="apply-schema.sh")
     group = parser.add_mutually_exclusive_group()
     for flag in ("dry-run", "check", "verify"):
         group.add_argument(f"--{flag}", dest="mode", action="store_const", const=flag)
+    parser.add_argument("--dev", action="store_true")
     try:
-        return parser.parse_args(argv).mode or "apply"
+        args = parser.parse_args(argv)
     except SystemExit:
         return None
+    return args.mode or "apply", args.dev
 
 
 def main(
@@ -232,15 +303,18 @@ def main(
     out: TextIO = sys.stdout,
     err: TextIO = sys.stderr,
 ) -> int:
-    mode = parse_mode(argv)
-    if mode is None:
+    parsed = parse_mode(argv)
+    if parsed is None:
         return 2
+    mode, dev = parsed
 
     try:
         plan = load_plan(sql_dir)
     except SchemaError as exc:
         print(f"ERROR: {exc}", file=err)
         return 1
+    if dev:
+        plan = dev_plan(plan)
 
     if mode == "dry-run":
         for name, _ in plan:
@@ -259,6 +333,7 @@ def main(
         return 2
     if mode == "apply":
         print(f"Target database: {settings.database}", file=out)
+        print(f"Target schema: {DEV_SCHEMA if dev else LIVE_SCHEMA}", file=out)
 
     conn_str = f"Server={settings.server};Database={settings.database};Encrypt=yes;"
     try:
@@ -276,8 +351,11 @@ def main(
         return 1
     try:
         if mode == "verify":
-            return verify(conn, out, err)
-        return apply_plan(conn, plan, settings, out, err)
+            return (verify_dev if dev else verify)(conn, out, err)
+        code = apply_plan(conn, plan, settings, out, err)
+        if code == 0 and dev:
+            return check_dev_access(conn, out, err)
+        return code
     finally:
         conn.close()
 

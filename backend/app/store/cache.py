@@ -1,4 +1,4 @@
-"""The place and search cache, in memory (tests, local dev) or in SQL.
+"""The place and search cache, in memory (no database set) or in SQL.
 
 Place rows and search result lists are shared across users; a search row
 (its id) belongs to the user who ran it. `TimeoutCache` makes sure the
@@ -99,8 +99,8 @@ class TimeoutCache:
       paused database costs one timeout per window, not one per read.
     - `lookup_timeout_s` bounds fetching a search by id, which may wait for
       a paused database to resume; it ignores the trip.
-    - `save_timeout_s` bounds a save; a timeout raises, so the caller knows
-      the row is not stored.
+    - A save is not bounded here: the caller decides, because cancelling the
+      wait does not stop the write.
     """
 
     def __init__(
@@ -108,14 +108,12 @@ class TimeoutCache:
         inner: PlaceCache,
         read_timeout_s: float,
         lookup_timeout_s: float,
-        save_timeout_s: float = 20.0,
         trip_s: float = 30.0,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._inner = inner
         self._read = read_timeout_s
         self._lookup = lookup_timeout_s
-        self._save = save_timeout_s
         self._trip = timedelta(seconds=trip_s)
         self._clock = clock
         self._tripped_until: datetime | None = None
@@ -170,12 +168,10 @@ class TimeoutCache:
         )
 
     async def save(self, search: StoredSearch, places: Sequence[CachedPlace]) -> None:
-        await asyncio.wait_for(self._inner.save(search, places), self._save)
+        await self._inner.save(search, places)
 
 
-# --- SQL -----------------------------------------------------------------
-# Not testable offline; the statements stay trivial and are checked by the
-# live gate. The driver is synchronous, so every call runs in a thread.
+# The SQL driver is synchronous, so every call runs in a thread.
 
 PLACE_COLUMNS = (
     "id, name, address, postcode, neighbourhood, lat, lng, rating, review_count,"
@@ -213,8 +209,9 @@ def row_to_place(row: Sequence[Any]) -> CachedPlace:
 
 
 class SqlPlaceCache:
-    def __init__(self, connect: Connect) -> None:
+    def __init__(self, connect: Connect, schema: str) -> None:
         self._connect = connect
+        self._schema = schema
 
     async def _run(self, work: Callable[[Any], T]) -> T:
         def job() -> T:
@@ -235,7 +232,8 @@ class SqlPlaceCache:
 
         def work(cur: Any) -> dict[str, CachedPlace]:
             cur.execute(
-                f"SELECT {PLACE_COLUMNS} FROM rr.places WHERE id IN ({marks})",
+                f"SELECT {PLACE_COLUMNS} FROM {self._schema}.places"
+                f" WHERE id IN ({marks})",
                 tuple(ids),
             )
             return {row[0]: row_to_place(row) for row in cur.fetchall()}
@@ -246,7 +244,8 @@ class SqlPlaceCache:
         if row is None:
             return None
         cur.execute(
-            "SELECT place_id FROM rr.search_results WHERE search_id = ? ORDER BY rank",
+            f"SELECT place_id FROM {self._schema}.search_results"
+            " WHERE search_id = ? ORDER BY rank",
             (row[0],),
         )
         return StoredSearch(
@@ -267,7 +266,8 @@ class SqlPlaceCache:
         def work(cur: Any) -> StoredSearch | None:
             cur.execute(
                 "SELECT TOP 1 id, user_id, query, origin, search_key, created_at"
-                " FROM rr.searches WHERE search_key = ? AND created_at > ?"
+                f" FROM {self._schema}.searches"
+                " WHERE search_key = ? AND created_at > ?"
                 " ORDER BY created_at DESC",
                 (key, cutoff),
             )
@@ -281,7 +281,7 @@ class SqlPlaceCache:
         def work(cur: Any) -> StoredSearch | None:
             cur.execute(
                 "SELECT id, user_id, query, origin, search_key, created_at"
-                " FROM rr.searches WHERE id = ? AND user_id = ?",
+                f" FROM {self._schema}.searches WHERE id = ? AND user_id = ?",
                 (search_id, user_id),
             )
             return self._search(cur, cur.fetchone())
@@ -316,7 +316,8 @@ class SqlPlaceCache:
                 # HOLDLOCK makes the upsert safe for two identical searches
                 # saving the same place at once.
                 cur.execute(
-                    "MERGE rr.places WITH (HOLDLOCK) AS t USING (SELECT ? AS id) AS s"
+                    f"MERGE {self._schema}.places WITH (HOLDLOCK) AS t"
+                    " USING (SELECT ? AS id) AS s"
                     " ON t.id = s.id"
                     " WHEN MATCHED THEN UPDATE SET name = ?, address = ?, postcode = ?,"
                     " neighbourhood = ?, lat = ?, lng = ?, rating = ?, review_count = ?,"
@@ -328,7 +329,8 @@ class SqlPlaceCache:
                     (p.id, *values[1:], *values),
                 )
             cur.execute(
-                "INSERT INTO rr.searches (id, user_id, query, origin, search_key,"
+                f"INSERT INTO {self._schema}.searches"
+                " (id, user_id, query, origin, search_key,"
                 " created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     search.id,
@@ -341,7 +343,8 @@ class SqlPlaceCache:
             )
             for rank, place_id in enumerate(search.place_ids):
                 cur.execute(
-                    "INSERT INTO rr.search_results (search_id, place_id, rank)"
+                    f"INSERT INTO {self._schema}.search_results"
+                    " (search_id, place_id, rank)"
                     " VALUES (?, ?, ?)",
                     (search.id, place_id, rank),
                 )

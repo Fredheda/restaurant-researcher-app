@@ -43,11 +43,14 @@ def build_services(settings: Settings) -> Services:
         connect = make_connect(
             settings.sql_server, settings.sql_database, settings.azure_client_id
         )
+        schema = settings.sql_schema
         cache = TimeoutCache(
-            SqlPlaceCache(connect), CACHE_READ_TIMEOUT_S, CACHE_LOOKUP_TIMEOUT_S
+            SqlPlaceCache(connect, schema),
+            CACHE_READ_TIMEOUT_S,
+            CACHE_LOOKUP_TIMEOUT_S,
         )
-        users = SqlUserStore(connect)
-        bookmarks = SqlBookmarkStore(connect)
+        users = SqlUserStore(connect, schema)
+        bookmarks = SqlBookmarkStore(connect, schema)
     else:
         memory = InMemoryPlaceCache()
         cache = memory

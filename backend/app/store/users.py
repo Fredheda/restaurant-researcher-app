@@ -80,11 +80,10 @@ class InMemoryUserStore(_Throttled):
 
 
 class SqlUserStore(_Throttled):
-    """Not testable offline; checked by the live gate."""
-
-    def __init__(self, connect: Connect, clock: Clock = utcnow) -> None:
+    def __init__(self, connect: Connect, schema: str, clock: Clock = utcnow) -> None:
         super().__init__(clock)
         self._connect = connect
+        self._schema = schema
 
     async def _upsert(self, principal: Principal, now: datetime) -> None:
         stamp = now.replace(tzinfo=None)
@@ -93,7 +92,8 @@ class SqlUserStore(_Throttled):
             conn: Any = self._connect()
             try:
                 conn.cursor().execute(
-                    "MERGE rr.users WITH (HOLDLOCK) AS t USING (SELECT ? AS id) AS s"
+                    f"MERGE {self._schema}.users WITH (HOLDLOCK) AS t"
+                    " USING (SELECT ? AS id) AS s"
                     " ON t.id = s.id"
                     " WHEN MATCHED THEN UPDATE SET display_name = ?, last_seen_at = ?"
                     " WHEN NOT MATCHED THEN INSERT (id, display_name, created_at,"
