@@ -33,7 +33,7 @@
 
 ## Not verified here
 
-The real resume time and the login timeout of the driver (no Azure access from the sandbox); the 40 to 100 s range in the discussion is an estimate from the retry waits and the live log of 2026-12-12. The SQL path is not run offline; the owner's live check covers it.
+The real resume time and the login timeout of the driver: nothing was run against Azure. The longest wait a user sees is the web proxy's 60 s; behind it a save may take longer, an estimate from the retry waits (36 s) and the live log of 2026-12-12. The SQL path is not run offline; the owner's live check covers it.
 
 ## Live check (owner, after the Deploy)
 

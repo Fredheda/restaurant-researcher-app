@@ -34,9 +34,6 @@ Run commands from the worktree root unless they say `cd backend`. Branch `rr-81-
 
 ```python
 class ThreadedSaveCache(InMemoryPlaceCache):
-    """Saves in a worker thread, as the SQL cache does, so cancelling the
-    wait for it cannot stop the write."""
-
     async def save(self, search, places) -> None:
         def write() -> None:
             time.sleep(0.2)
@@ -71,7 +68,10 @@ async def test_wait_for_save_gives_up_at_the_limit_and_the_write_still_lands(
     result = await service.search("ramen", None, "alice", wait_for_save=True)
     assert result.saved is False
     assert "may still land" in caplog.text
-    await asyncio.sleep(0.4)
+    for _ in range(40):
+        if await cache.get_search_by_id(result.id, "alice") is not None:
+            break
+        await asyncio.sleep(0.05)
     assert await cache.get_search_by_id(result.id, "alice") is not None
 ```
 
