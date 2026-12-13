@@ -38,7 +38,7 @@ Rejected:
 
 ## Owner steps (once, after the code PR merges)
 
-With `SQL_SERVER` and `SQL_DATABASE` in the shell, `az login`, and your IP on the SQL server firewall: `./scripts/apply-schema.sh --dev`, then `./scripts/apply-schema.sh --verify --dev` (no access rows, four tables). The live schema is not touched.
+With `SQL_SERVER` and `SQL_DATABASE` in the shell, `az login`, and your IP on the SQL server firewall: `./scripts/apply-schema.sh --dev`, then `./scripts/apply-schema.sh --verify --dev` (no access rows, five tables). The live schema is not touched.
 
 ## Deploying gates
 
