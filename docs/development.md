@@ -1,6 +1,6 @@
 # Development
 
-Run the frontend from `frontend/` and the backend from `backend/`. The header search and the save buttons call the backend through the `/api/*` proxy (`frontend/app/api/[...path]/route.ts`); the chat and the two seeded cards still come from built-in fixtures in `frontend/app/fixtures/places.ts`. The frontend needs no environment variables to start; without `API_URL` a search answers "Search is unavailable right now"; see the web variables below.
+Run the frontend from `frontend/` and the backend from `backend/`. The header search and the save buttons call the backend through the `/api/*` proxy (`frontend/app/api/[...path]/route.ts`); the chat still answers from built-in fixtures in `frontend/app/fixtures/places.ts`. The frontend needs no environment variables to start; without `API_URL` a search answers "Search is unavailable right now"; see the web variables below.
 
 ## Prerequisites
 
