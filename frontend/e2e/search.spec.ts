@@ -1,19 +1,38 @@
 import { expect, test } from "@playwright/test";
-import { card, searchButton, searchError, searchInput } from "./selectors";
+import {
+  card,
+  clearSearchButton,
+  searchButton,
+  searchError,
+  searchInput,
+  searchPrompt,
+} from "./selectors";
 
 // The browser tests send the sign-in header (playwright.config.ts), so this
 // also proves the proxy forwards the principal: the fake api answers 401
 // without it, which would show as the error text instead of the cards.
-test("search shows busy, then replaces the seeded cards with the api's results", async ({ page }) => {
+test("search shows busy and the api's results; clearing returns to the first view", async ({ page }) => {
   await page.goto("/");
-  await expect(card(page, "sabor-mayfair")).toBeVisible();
+  await expect(searchPrompt(page)).toBeVisible();
   await searchInput(page).fill("slow ramen");
   await searchInput(page).press("Enter");
   await expect(searchButton(page, "Searching…")).toBeDisabled();
   await expect(card(page, "ramen-one")).toBeVisible();
   await expect(card(page, "ramen-two")).toBeVisible();
-  await expect(card(page, "sabor-mayfair")).toHaveCount(0);
   await expect(searchButton(page, "Search")).toBeEnabled();
+
+  await clearSearchButton(page).click();
+  await expect(card(page, "ramen-one")).toHaveCount(0);
+  await expect(searchPrompt(page)).toBeVisible();
+  await expect(searchInput(page)).toHaveValue("");
+  await expect(searchInput(page)).toBeFocused();
+
+  await searchInput(page).fill("ramen");
+  await searchInput(page).press("Enter");
+  await expect(card(page, "ramen-one")).toBeVisible();
+  await searchInput(page).press("Escape");
+  await expect(card(page, "ramen-one")).toHaveCount(0);
+  await expect(searchPrompt(page)).toBeVisible();
 });
 
 test("a failing api shows the error and keeps the board", async ({ page }) => {
@@ -21,7 +40,7 @@ test("a failing api shows the error and keeps the board", async ({ page }) => {
   await searchInput(page).fill("fail");
   await searchInput(page).press("Enter");
   await expect(searchError(page)).toHaveText("Search is unavailable right now. Try again.");
-  await expect(card(page, "sabor-mayfair")).toBeVisible();
+  await expect(searchPrompt(page)).toBeVisible();
 });
 
 test.describe("at 360 px", () => {

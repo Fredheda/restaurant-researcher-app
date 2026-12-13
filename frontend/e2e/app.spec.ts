@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   card,
   cardOpenButton,
@@ -11,10 +11,20 @@ import {
   detailOverlay,
   isTopmost,
   lastChild,
+  searchInput,
+  searchPrompt,
   selectCheckbox,
 } from "./selectors";
 
 const FOGO = "fogo-de-chao-bishopsgate";
+
+// The stub plays three 600 ms steps (about 1.8 s). The timeout leaves room for
+// slow runners but fails if the delays double.
+async function askChat(page: Page, name: string) {
+  await chatInput(page).fill(name);
+  await chatInput(page).press("Enter");
+  await expect(chatMessages(page)).toContainText(`Added ${name} to the board.`, { timeout: 3000 });
+}
 
 test("production server boots and hydrates with no errors", async ({ page }) => {
   const problems: string[] = [];
@@ -27,18 +37,19 @@ test("production server boots and hydrates with no errors", async ({ page }) => 
   });
 
   await page.goto("/");
-  await expect(card(page, "sabor-mayfair")).toBeVisible();
-  await expect(card(page, "padella-shoreditch")).toBeVisible();
+  await expect(searchPrompt(page)).toBeVisible();
+  await searchInput(page).fill("ramen");
+  await searchInput(page).press("Enter");
 
-  // At 1280 px the board has two columns: the seeded cards sit side by side.
-  const first = (await card(page, "sabor-mayfair").boundingBox())!;
-  const second = (await card(page, "padella-shoreditch").boundingBox())!;
+  // At 1280 px the board has two columns: the cards sit side by side.
+  const first = (await card(page, "ramen-one").boundingBox())!;
+  const second = (await card(page, "ramen-two").boundingBox())!;
   expect(Math.abs(first.y - second.y)).toBeLessThan(2);
   expect(second.x).toBeGreaterThan(first.x + first.width / 2);
 
   // Selecting two cards shows the compare button only if React hydrated.
-  await selectCheckbox(page, "Sabor").check();
-  await selectCheckbox(page, "Padella").check();
+  await selectCheckbox(page, "Ramen One").check();
+  await selectCheckbox(page, "Ramen Two").check();
   await expect(compareButton(page)).toBeVisible();
 
   expect(problems).toEqual([]);
@@ -49,15 +60,9 @@ test("chat adds a card; detail and compare panels sit on top", async ({ page }) 
   await expect(card(page, FOGO)).toHaveCount(0);
   await expect(chatMessages(page)).toContainText("What can I do?");
   await expect(chatChips(page)).toHaveCount(3);
-  await chatInput(page).fill("Fogo de Chão");
-  await chatInput(page).press("Enter");
-
-  // The stub plays three 600 ms steps (about 1.8 s). The timeout leaves room for
-  // slow runners but fails if the delays double.
-  await expect(chatMessages(page)).toContainText("Added Fogo de Chão to the board.", {
-    timeout: 3000,
-  });
+  await askChat(page, "Fogo de Chão");
   await expect(card(page, FOGO)).toBeVisible();
+  await askChat(page, "Sabor");
 
   await cardOpenButton(page, FOGO).click();
   await expect(detailOverlay(page)).toBeVisible();
@@ -87,7 +92,6 @@ test("long detail content scrolls inside the overlay", async ({ page }) => {
   await expect(overlay).toBeVisible();
   const viewportHeight = page.viewportSize()!.height;
 
-  // The overlay stays inside the viewport and holds more than it shows.
   const box = (await overlay.boundingBox())!;
   expect(box.height).toBeLessThanOrEqual(viewportHeight);
   const { scrollHeight, clientHeight } = await overlay.evaluate((el) => ({
@@ -96,7 +100,6 @@ test("long detail content scrolls inside the overlay", async ({ page }) => {
   }));
   expect(scrollHeight).toBeGreaterThan(clientHeight);
 
-  // Scrolling reaches the end of the content, and the page behind does not scroll.
   await overlay.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const last = (await lastChild(overlay).boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(box.y + box.height + 1);

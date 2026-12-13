@@ -30,15 +30,29 @@ async function searchFor(text: string) {
 }
 
 describe("Page bookmarks", () => {
-  it("loads the saved list when the page opens and shows it on the Want to try tab", async () => {
+  it("opens on the saved list when it has places", async () => {
     stubApi((url) =>
       url === "/api/bookmarks" ? Response.json({ places: [kept] }) : Response.json({}, { status: 404 }),
     );
     render(<Page />);
-    const tab = await screen.findByRole("tab", { name: "Want to try (1)" });
-    await userEvent.click(tab);
+    expect(await screen.findByTestId("card-kept-one")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Want to try (1)" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("returns to the saved list when the results are cleared", async () => {
+    stubApi((url) =>
+      url === "/api/bookmarks"
+        ? Response.json({ places: [kept] })
+        : Response.json({ id: "s1", query: "q", places: [found] }),
+    );
+    render(<Page />);
+    await screen.findByTestId("card-kept-one");
+    await searchFor("ramen");
+    await screen.findByTestId("card-found-one");
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
-    expect(screen.queryByTestId("card-sabor-mayfair")).toBeNull();
+    expect(screen.queryByTestId("card-found-one")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Want to try (1)" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("saves a result with one tap, counts it, and keeps it across a new search", async () => {
@@ -73,7 +87,7 @@ describe("Page bookmarks", () => {
       return Response.json({ places: [kept] });
     });
     render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (1)" }));
+    await screen.findByTestId("card-kept-one");
     await userEvent.click(screen.getByRole("button", { name: "Save Kept One to Want to try" }));
     expect(await screen.findByRole("tab", { name: "Want to try (0)" })).toBeInTheDocument();
     expect(screen.queryByTestId("card-kept-one")).toBeNull();
@@ -205,10 +219,10 @@ describe("Page bookmarks", () => {
     expect(bookmarkBodies()[1]).toEqual({ placeId: "found-one", saved: false });
   });
 
-  it("still shows the results when the saved list cannot be loaded", async () => {
+  it("shows the failed load on the first view, never the empty prompt", async () => {
     stubApi(() => Response.json({}, { status: 503 }));
     render(<Page />);
-    expect(await screen.findByRole("tab", { name: "Want to try" })).toBeInTheDocument();
-    expect(screen.getByTestId("card-sabor-mayfair")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
+    expect(screen.queryByText(/search for a place above/i)).toBeNull();
   });
 });

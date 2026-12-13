@@ -9,20 +9,10 @@ import { DetailOverlay } from "./detail-overlay";
 import { ComparePanel } from "./compare-panel";
 import { RatingSheet } from "./rating-sheet";
 import { SearchBar } from "./search-bar";
-import { PLACES } from "./fixtures/places";
 import { visitDraftFor } from "./fixtures/visit-drafts";
 
-// Seeds the board so it isn't blank on first load. Picked to show range
-// (a low taste-fit score with misses, and an alreadyRated place) without
-// overlapping the places the demo chat flow adds by name.
-const SEED_IDS = ["sabor-mayfair", "padella-shoreditch"];
-
-function seedPlaces(): PlaceResult[] {
-  return PLACES.filter((p) => SEED_IDS.includes(p.id));
-}
-
 export default function Page() {
-  const [places, setPlaces] = useState<PlaceResult[]>(seedPlaces);
+  const [results, setResults] = useState<PlaceResult[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
@@ -30,10 +20,11 @@ export default function Page() {
   const [rating, setRating] = useState<{ placeId: string; today: string } | null>(null);
 
   const [saved, setSaved] = useState<PlaceResult[]>([]);
-  const [tab, setTab] = useState<BoardTab>("results");
+  const [pickedTab, setPickedTab] = useState<BoardTab | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
 
   const [savedStatus, setSavedStatus] = useState<SavedStatus>("loading");
+  const tab = pickedTab ?? (savedStatus === "loaded" && saved.length === 0 ? "results" : "saved");
   const mounted = useRef(true);
   // Taps made before the list arrived, applied on top of it when it does.
   const taps = useRef(new Map<string, Tap>());
@@ -66,6 +57,7 @@ export default function Page() {
 
   async function toggleSave(place: PlaceResult) {
     if (pending.current.has(place.id)) return;
+    setPickedTab(tab);
     const index = saved.findIndex((p) => p.id === place.id);
     const save = index === -1;
     pending.current.add(place.id);
@@ -84,13 +76,15 @@ export default function Page() {
   }
 
   function addPlace(place: PlaceResult) {
-    setTab("results");
-    setPlaces((prev) => (prev.some((p) => p.id === place.id) ? prev : [...prev, place]));
+    setPickedTab("results");
+    setResults((prev) =>
+      prev?.some((p) => p.id === place.id) ? prev : [...(prev ?? []), place]
+    );
   }
 
-  function showResults(found: PlaceResult[]) {
-    setTab("results");
-    setPlaces(found);
+  function resetBoard(found: PlaceResult[] | null, next: BoardTab | null) {
+    setResults(found);
+    setPickedTab(next);
     setSelectedIds([]);
     setOpenId(null);
     setComparing(false);
@@ -102,7 +96,7 @@ export default function Page() {
     );
   }
 
-  const known = [...places, ...saved.filter((s) => !places.some((p) => p.id === s.id))];
+  const known = [...(results ?? []), ...saved.filter((s) => !results?.some((p) => p.id === s.id))];
   const openPlace = known.find((p) => p.id === openId) ?? null;
   const ratingPlace = known.find((p) => p.id === rating?.placeId) ?? null;
   const comparedPlaces = known.filter((p) => selectedIds.includes(p.id));
@@ -114,16 +108,20 @@ export default function Page() {
         <span className="rounded-sm bg-ink px-2 py-0.5 text-xs font-semibold text-paper">
           from Canary Wharf
         </span>
-        <SearchBar onResults={showResults} />
+        <SearchBar
+          onResults={(found) => resetBoard(found, "results")}
+          onClear={() => resetBoard(null, null)}
+          hasResults={results !== null}
+        />
       </header>
       <div className="flex min-h-0 flex-1">
         <Board
-          places={places}
+          places={results}
           savedPlaces={saved}
           savedStatus={savedStatus}
           onRetry={retryLoadSaved}
           tab={tab}
-          onTab={setTab}
+          onTab={setPickedTab}
           onToggleSave={toggleSave}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}

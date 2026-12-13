@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { PlaceResult } from "./types";
 
 type SearchFn =(query: string) => Promise<PlaceResult[]>;
@@ -19,28 +19,46 @@ export async function searchPlaces(query: string): Promise<PlaceResult[]> {
 
 export function SearchBar({
   onResults,
+  onClear,
+  hasResults = false,
   searchFn = searchPlaces,
 }: {
   onResults: (places: PlaceResult[]) => void;
+  onClear?: () => void;
+  hasResults?: boolean;
   searchFn?: SearchFn;
 }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const latestSearch = useRef(0);
+  const clearable = hasResults || query !== "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = query.trim();
     if (!text || busy) return;
+    const search = ++latestSearch.current;
     setBusy(true);
     setFailed(false);
     try {
-      onResults(await searchFn(text));
+      const found = await searchFn(text);
+      if (search === latestSearch.current) onResults(found);
     } catch {
-      setFailed(true);
+      if (search === latestSearch.current) setFailed(true);
     } finally {
-      setBusy(false);
+      if (search === latestSearch.current) setBusy(false);
     }
+  }
+
+  function clear() {
+    latestSearch.current += 1;
+    setQuery("");
+    setBusy(false);
+    setFailed(false);
+    onClear?.();
+    inputRef.current?.focus();
   }
 
   return (
@@ -49,15 +67,33 @@ export function SearchBar({
       onSubmit={submit}
       className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-auto"
     >
-      <input
-        type="search"
-        aria-label="Search places"
-        placeholder="Search places…"
-        maxLength={300}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        className="min-w-0 flex-1 rounded-sm border border-hairline bg-paper px-3 py-1.5 text-sm text-ink sm:w-64 sm:flex-none"
-      />
+      <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+        <input
+          ref={inputRef}
+          type="search"
+          aria-label="Search places"
+          placeholder="Search places…"
+          maxLength={300}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            if (clearable) clear();
+          }}
+          className="w-full rounded-sm border border-hairline bg-paper py-1.5 pl-3 pr-8 text-sm text-ink [&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {clearable && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={clear}
+            className="absolute inset-y-0 right-0 px-2.5 text-muted"
+          >
+            ×
+          </button>
+        )}
+      </div>
       <button
         type="submit"
         disabled={busy}

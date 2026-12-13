@@ -6,7 +6,9 @@ import type { Locator, Page } from "@playwright/test";
 export const chatInput = (page: Page) => page.getByPlaceholder("Ask about a place…");
 export const searchInput = (page: Page) => page.getByLabel("Search places");
 export const searchButton = (page: Page, name: "Search" | "Searching…") =>
-  page.getByRole("button", { name });
+  page.getByRole("button", { name, exact: true });
+export const clearSearchButton = (page: Page) => page.getByRole("button", { name: "Clear search" });
+export const searchPrompt = (page: Page) => page.getByText("Search for a place above.");
 // Next.js adds its own role="alert" route announcer to every page, so a bare
 // getByRole("alert") would match two elements.
 export const searchError = (page: Page) => page.getByTestId("search-error");

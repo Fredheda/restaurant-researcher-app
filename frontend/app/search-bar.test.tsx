@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SearchBar, searchPlaces } from "./search-bar";
 import { PLACES } from "./fixtures/places";
@@ -32,6 +32,39 @@ describe("SearchBar", () => {
     expect(searchFn).toHaveBeenCalledTimes(1);
     finish(ONE);
     await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toBeEnabled());
+  });
+
+  it("offers clear only when there is something to clear", async () => {
+    const onClear = vi.fn();
+    const { rerender } = render(<SearchBar onResults={vi.fn()} onClear={onClear} />);
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    await userEvent.type(screen.getByLabelText("Search places"), "{Escape}");
+    expect(onClear).not.toHaveBeenCalled();
+    rerender(<SearchBar onResults={vi.fn()} onClear={onClear} hasResults />);
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(onClear).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("Search places")).toHaveFocus();
+  });
+
+  it("clears the typed text with Esc", async () => {
+    const onClear = vi.fn();
+    render(<SearchBar onResults={vi.fn()} onClear={onClear} />);
+    const input = screen.getByLabelText("Search places");
+    await userEvent.type(input, "ramen{Escape}");
+    expect(input).toHaveValue("");
+    expect(onClear).toHaveBeenCalledOnce();
+  });
+
+  it("ignores the answer of a search that was cleared while running", async () => {
+    let finish: (p: typeof ONE) => void = () => {};
+    const searchFn = vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const onResults = vi.fn();
+    render(<SearchBar onResults={onResults} searchFn={searchFn} />);
+    await userEvent.type(screen.getByLabelText("Search places"), "ramen{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
+    await act(async () => finish(ONE));
+    expect(onResults).not.toHaveBeenCalled();
   });
 
   it("shows a fixed error and does not call onResults when the search fails", async () => {

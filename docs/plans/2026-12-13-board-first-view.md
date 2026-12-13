@@ -6,7 +6,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small
 - **Spec:** `docs/specs/2026-12-13-board-first-view.md`
-- **Status:** draft
+- **Status:** done (PR #106)
 - **Date:** 2026-12-13
 - **Schematic:** `diagrams/2026-12-13-board-first-view.mmd`
 
@@ -67,7 +67,7 @@ flowchart TB
 
 **Produces:** `SearchBar({ onResults, onClear?, hasResults?, searchFn? })`.
 
-- [ ] **Step 1: Failing tests.** Add inside `describe("SearchBar", ...)`:
+- [x] **Step 1: Failing tests.** Add inside `describe("SearchBar", ...)`:
 
 ```tsx
   it("offers clear only when there is something to clear", async () => {
@@ -106,9 +106,9 @@ flowchart TB
 
 and change the first import line of testing-library to `import { act, render, screen, waitFor } from "@testing-library/react";`.
 
-- [ ] **Step 2:** `cd frontend && npx vitest run app/search-bar.test.tsx`. Expected: the three new tests FAIL (no `Clear search` button; `onClear` not called).
+- [x] **Step 2:** `cd frontend && npx vitest run app/search-bar.test.tsx`. Expected: the three new tests FAIL (no `Clear search` button; `onClear` not called).
 
-- [ ] **Step 3: Implement.** In `search-bar.tsx`, change the import to `import { useRef, useState, type FormEvent } from "react";` and replace the whole `SearchBar` function with:
+- [x] **Step 3: Implement.** In `search-bar.tsx`, change the import to `import { useRef, useState, type FormEvent } from "react";` and replace the whole `SearchBar` function with:
 
 ```tsx
 export function SearchBar({
@@ -205,8 +205,8 @@ export function SearchBar({
 }
 ```
 
-- [ ] **Step 4:** `cd frontend && npx vitest run app/search-bar.test.tsx`. Expected: 7 SearchBar tests and 2 `searchPlaces` tests PASS.
-- [ ] **Step 5:** `git add frontend/app/search-bar.tsx frontend/app/search-bar.test.tsx && git commit -m "RR-86: clear the search with a button or Esc"`
+- [x] **Step 4:** `cd frontend && npx vitest run app/search-bar.test.tsx`. Expected: 7 SearchBar tests and 2 `searchPlaces` tests PASS.
+- [x] **Step 5:** `git add frontend/app/search-bar.tsx frontend/app/search-bar.test.tsx && git commit -m "RR-86: clear the search with a button or Esc"`
 
 ## Task 2: First view on the page and board
 
@@ -214,7 +214,7 @@ export function SearchBar({
 
 **Consumes:** Task 1's `onClear`, `hasResults`. **Produces:** `Board` prop `places: PlaceResult[] | null`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
 
 `board.test.tsx`: replace the first test with:
 
@@ -294,9 +294,9 @@ In its second test: rename it to `"shows the search results and keeps them on an
   });
 ```
 
-- [ ] **Step 2:** `cd frontend && npx vitest run app/board.test.tsx app/page.test.tsx app/page-bookmarks.test.tsx`. Expected: FAIL (no prompt text, demo cards present, saved list not on the first view).
+- [x] **Step 2:** `cd frontend && npx vitest run app/board.test.tsx app/page.test.tsx app/page-bookmarks.test.tsx`. Expected: FAIL (no prompt text, demo cards present, saved list not on the first view).
 
-- [ ] **Step 3: Implement `board.tsx`.** Change the prop type `places: PlaceResult[];` to `places: PlaceResult[] | null;`, replace `const shown = tab === "results" ? places : savedPlaces;` with `const shown = tab === "results" ? (places ?? []) : savedPlaces;`, and replace the empty-state paragraph's expression with:
+- [x] **Step 3: Implement `board.tsx`.** Change the prop type `places: PlaceResult[];` to `places: PlaceResult[] | null;`, replace `const shown = tab === "results" ? places : savedPlaces;` with `const shown = tab === "results" ? (places ?? []) : savedPlaces;`, and replace the empty-state paragraph's expression with:
 
 ```tsx
             {tab === "saved"
@@ -306,7 +306,7 @@ In its second test: rename it to `"shows the search results and keeps them on an
                 : "No places found. Try another search."}
 ```
 
-- [ ] **Step 4: Implement `page.tsx`.**
+- [x] **Step 4: Implement `page.tsx`.**
   - Delete the `PLACES` import and everything from the comment `// Seeds the board` to the end of `seedPlaces()`.
   - Replace `const [places, setPlaces] = useState<PlaceResult[]>(seedPlaces);` with `const [results, setResults] = useState<PlaceResult[] | null>(null);`.
   - Replace `const [tab, setTab] = useState<BoardTab>("results");` with `const [pickedTab, setPickedTab] = useState<BoardTab | null>(null);`.
@@ -339,14 +339,14 @@ In its second test: rename it to `"shows the search results and keeps them on an
 
   - In the JSX: `<SearchBar onResults={(found) => resetBoard(found, "results")} onClear={() => resetBoard(null, null)} hasResults={results !== null} />`, and on `Board`: `places={results}`, `onTab={setPickedTab}`.
 
-- [ ] **Step 5:** `cd frontend && npm test && npm run lint && npx tsc --noEmit`. Expected: all pass, no errors.
-- [ ] **Step 6:** `git add frontend/app && git commit -m "RR-86: open on the saved list or a search prompt, no demo cards"`
+- [x] **Step 5:** `cd frontend && npm test && npm run lint && npx tsc --noEmit`. Expected: all pass, no errors.
+- [x] **Step 6:** `git add frontend/app && git commit -m "RR-86: open on the saved list or a search prompt, no demo cards"`
 
 ## Task 3: Browser tests
 
 **Files:** modify `frontend/e2e/selectors.ts`, `app.spec.ts`, `mobile.spec.ts`, `search.spec.ts`, `bookmarks.spec.ts`.
 
-- [ ] **Step 1: Selectors.** Replace `searchButton` with the following and add the two after it. `exact` is needed because `Clear search` contains `Search`.
+- [x] **Step 1: Selectors.** Replace `searchButton` with the following and add the two after it. `exact` is needed because `Clear search` contains `Search`.
 
 ```ts
 export const searchButton = (page: Page, name: "Search" | "Searching…") =>
@@ -355,7 +355,7 @@ export const clearSearchButton = (page: Page) => page.getByRole("button", { name
 export const searchPrompt = (page: Page) => page.getByText("Search for a place above.");
 ```
 
-- [ ] **Step 2: `search.spec.ts`.** Import `clearSearchButton` and `searchPrompt`. Replace the first test with:
+- [x] **Step 2: `search.spec.ts`.** Import `clearSearchButton` and `searchPrompt`. Replace the first test with:
 
 ```ts
 test("search shows busy and the api's results; clearing returns to the first view", async ({ page }) => {
@@ -385,13 +385,13 @@ test("search shows busy and the api's results; clearing returns to the first vie
 
 In the second test replace `await expect(card(page, "sabor-mayfair")).toBeVisible();` with `await expect(searchPrompt(page)).toBeVisible();`.
 
-- [ ] **Step 3: `bookmarks.spec.ts`.** Replace the two lines after `await page.reload();` (`await expect(savedTab(page, 1)).toBeVisible();` and `await savedTab(page, 1).click();`) with:
+- [x] **Step 3: `bookmarks.spec.ts`.** Replace the two lines after `await page.reload();` (`await expect(savedTab(page, 1)).toBeVisible();` and `await savedTab(page, 1).click();`) with:
 
 ```ts
     await expect(savedTab(page, 1)).toHaveAttribute("aria-selected", "true");
 ```
 
-- [ ] **Step 4: `app.spec.ts`.** Import `searchInput` and `searchPrompt`. Add below `const FOGO`:
+- [x] **Step 4: `app.spec.ts`.** Import `searchInput` and `searchPrompt`. Add below `const FOGO`:
 
 ```ts
 // The stub plays three 600 ms steps (about 1.8 s). The timeout leaves room for
@@ -426,7 +426,7 @@ In the boot test replace everything from `await page.goto("/");` to `await selec
 
 In the chat test replace the lines from `await chatInput(page).fill("Fogo de Chão");` to the `toContainText("Added Fogo de Chão...` expectation (with its comment) with `await askChat(page, "Fogo de Chão");`, and add `await askChat(page, "Sabor");` directly after `await expect(card(page, FOGO)).toBeVisible();`.
 
-- [ ] **Step 5: `mobile.spec.ts`.** Delete the lines from `// One column:` to `expect(seeded.width)...`. Replace the `fill`/`press`/`toContainText("Added ...")` lines after the chat-sheet assertions with:
+- [x] **Step 5: `mobile.spec.ts`.** Delete the lines from `// One column:` to `expect(seeded.width)...`. Replace the `fill`/`press`/`toContainText("Added ...")` lines after the chat-sheet assertions with:
 
 ```ts
   for (const name of ["Fogo de Chão", "Sabor"]) {
@@ -444,13 +444,13 @@ and after `await expect(chatInput(page)).toBeHidden();` (the one following `clos
   expect((await card(page, FOGO).boundingBox())!.width).toBeGreaterThan(WIDTH - 40);
 ```
 
-- [ ] **Step 6:** `cd frontend && npm run build && npm run e2e`. Expected: all browser tests pass. `git add frontend/e2e && git commit -m "RR-86: browser tests for the first view and clearing"`
-- [ ] **Step 7: Comment cleanup.** Delete in `mobile.spec.ts` the comments `// The chat is a bottom sheet…`, `// Overlay and its route map…`, `// Rating sheet stacks…`, `// Compare panel fits too.`; in `app.spec.ts` `// The overlay stays inside…` and `// Scrolling reaches…`. `cd frontend && npm run lint`; `git add frontend/e2e && git commit -m "RR-86: drop comments that restate the browser tests"`
+- [x] **Step 6:** `cd frontend && npm run build && npm run e2e`. Expected: all browser tests pass. `git add frontend/e2e && git commit -m "RR-86: browser tests for the first view and clearing"`
+- [x] **Step 7: Comment cleanup.** Delete in `mobile.spec.ts` the comments `// The chat is a bottom sheet…`, `// Overlay and its route map…`, `// Rating sheet stacks…`, `// Compare panel fits too.`; in `app.spec.ts` `// The overlay stays inside…` and `// Scrolling reaches…`. `cd frontend && npm run lint`; `git add frontend/e2e && git commit -m "RR-86: drop comments that restate the browser tests"`
 
 ## Task 4: Docs and gates
 
-- [ ] **Step 1: `README.md`.** In "The current phase is frontend first." replace `Chat replies and the seeded cards come from built-in demo fixtures` with `Chat replies come from built-in demo fixtures`. In "The app is a single Next.js page." replace `and replaces the board with the places the api returns.` with `and shows the places the api returns; the field's × button or Esc clears them. The board opens on the saved places, or on a search prompt when there are none.`
-- [ ] **Step 2:** Set `Status: done (PR #n)` in this plan and the spec; `git add README.md docs && git commit -m "RR-86: docs"`
-- [ ] **Step 3:** `./scripts/ci-local.sh`. Expected: green up to `actionlint`, which already fails on `main` with the local shellcheck in untouched workflow files.
-- [ ] **Step 4:** Run `auditing-branch-changes`; open a draft PR; after its CI, `gh pr ready`; wait for checks and the AI review.
+- [x] **Step 1: `README.md`.** In "The current phase is frontend first." replace `Chat replies and the seeded cards come from built-in demo fixtures` with `Chat replies come from built-in demo fixtures`. In "The app is a single Next.js page." replace `and replaces the board with the places the api returns.` with `and shows the places the api returns; the field's × button or Esc clears them. The board opens on the saved places, or on a search prompt when there are none.`
+- [x] **Step 2:** Set `Status: done (PR #n)` in this plan and the spec; `git add README.md docs && git commit -m "RR-86: docs"`
+- [x] **Step 3:** `./scripts/ci-local.sh`. Expected: green up to `actionlint`, which already fails on `main` with the local shellcheck in untouched workflow files.
+- [x] **Step 4:** Run `auditing-branch-changes`; open a draft PR; after its CI, `gh pr ready`; wait for checks and the AI review.
 - [ ] **Step 5: Owner gate (local run or merge).** Open the site: no demo cards. Search, press `×`: back to the saved list or the prompt. Search again, press Esc: the same.

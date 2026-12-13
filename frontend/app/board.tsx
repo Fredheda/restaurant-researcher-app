@@ -37,7 +37,7 @@ export function Board({
   onOpen,
   onCompare,
 }: {
-  places: PlaceResult[];
+  places: PlaceResult[] | null;
   savedPlaces: PlaceResult[];
   savedStatus: SavedStatus;
   onRetry: () => void;
@@ -50,7 +50,7 @@ export function Board({
   onCompare: () => void;
 }) {
   const savedIds = new Set(savedPlaces.map((p) => p.id));
-  const shown = tab === "results" ? places : savedPlaces;
+  const shown = tab === "results" ? (places ?? []) : savedPlaces;
   return (
     <div className="relative min-w-0 flex-1 overflow-y-auto bg-paper p-4 pb-24">
       <div
@@ -108,9 +108,11 @@ export function Board({
           </div>
         ) : shown.length === 0 ? (
           <p className="text-sm text-muted">
-            {tab === "results"
-              ? "Ask about a place in the chat to add it to the board."
-              : "Nothing saved yet. Tap Save on a place to keep it here."}
+            {tab === "saved"
+              ? "Nothing saved yet. Tap Save on a place to keep it here."
+              : places === null
+                ? "Search for a place above. Tap Save to keep it on Want to try."
+                : "No places found. Try another search."}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
