@@ -93,7 +93,9 @@ export default function Page() {
       // Keep what the api never sends; drop what it omits on purpose (no photo, badge hidden).
       const swap = (list: PlaceResult[]) =>
         list.map((p) =>
-          p.id === fresh.id ? { ...p, photo: undefined, hygieneRating: undefined, ...fresh } : p,
+          p.id === fresh.id
+            ? { ...p, photo: undefined, photoCredit: undefined, hygieneRating: undefined, ...fresh }
+            : p,
         );
       setSaved(swap);
       setResults((prev) => prev && swap(prev));

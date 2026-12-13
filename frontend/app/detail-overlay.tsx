@@ -2,6 +2,7 @@ import type { PlaceResult } from "./types";
 import { SaveButton } from "./card";
 import { HygieneBadge } from "./hygiene-badge";
 import { RouteMap } from "./route-map";
+import { GoogleAttribution } from "./google-attribution";
 import { SavedRefresh, type RefreshState } from "./saved-refresh";
 
 export function DetailOverlay({
@@ -68,6 +69,7 @@ export function DetailOverlay({
             )}
             <p className="mt-2 text-ink">{place.overview.address}</p>
             {place.overview.openStatus && <p className="text-good">{place.overview.openStatus}</p>}
+            {place.source === "google" && <GoogleAttribution className="mt-2" />}
             {place.hygieneRating !== undefined && (
               <div className="mt-3">
                 <HygieneBadge rating={place.hygieneRating} size="lg" />

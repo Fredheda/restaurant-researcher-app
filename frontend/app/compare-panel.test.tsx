@@ -27,6 +27,11 @@ describe("ComparePanel", () => {
     expect(screen.queryByText(/null|undefined|NaN/)).not.toBeInTheDocument();
   });
 
+  it("names Google Maps once when a compared place is from Google", () => {
+    render(<ComparePanel places={[{ ...two[0], source: "google" }, two[1]]} onClose={vi.fn()} />);
+    expect(screen.getAllByText("Google Maps")).toHaveLength(1);
+  });
+
   it("keeps the table inside a horizontally scrollable wrapper", () => {
     render(<ComparePanel places={two} onClose={vi.fn()} />);
     expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");

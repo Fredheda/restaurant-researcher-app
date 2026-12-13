@@ -231,7 +231,14 @@ describe("Page bookmarks", () => {
     expect(screen.queryByText(/search for a place above/i)).toBeNull();
   });
 
-  const older = { ...kept, whyThis: "Near the river.", updatedAt: "2026-01-05T12:00:00+00:00" };
+  const older = {
+    ...kept,
+    whyThis: "Near the river.",
+    updatedAt: "2026-01-05T12:00:00+00:00",
+    source: "google" as const,
+    photo: "https://example.com/p.jpg",
+    photoCredit: { author: "Ann Author", authorUrl: null, mapsUrl: null },
+  };
   const fresh = {
     ...kept,
     whyThis: undefined,
@@ -257,6 +264,7 @@ describe("Page bookmarks", () => {
     expect(screen.getAllByText("Near the river.").length).toBeGreaterThan(0);
     await userEvent.click(overlay.getByRole("button", { name: "Close" }));
     expect((await openCard("kept-one")).getByText("2 New Street")).toBeInTheDocument();
+    expect(screen.queryByText(/Ann Author/)).toBeNull();
   });
 
   it("allows no second call by closing and reopening, and still reports the failure", async () => {
