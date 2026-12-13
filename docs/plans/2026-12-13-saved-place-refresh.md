@@ -14,7 +14,9 @@
 
 - One PR: endpoint, button, tests, docs. No schema change, no new Azure resource.
 - One Google call per button press, only for a saved place.
-- Owner actions: merge, Deploy, one live check.
+- Nothing refreshes on its own; a failed press keeps the old data on screen.
+- Checks: offline backend and frontend tests, one browser test, one local run.
+- Owner actions: merge, local run, Deploy, one live check.
 - Cost: free up to 1,000 refreshes a month, then $20 per 1,000.
 
 ## Cost estimate
@@ -76,7 +78,8 @@ flowchart TB
 - One Place Details call per press; no automatic or bulk refresh.
 - Only a place the signed-in user has saved can cause a call.
 - The API key travels only in `X-Goog-Api-Key`; no error or log carries a response body.
-- A failed refresh leaves the stored row as it was.
+- A refresh that Google fails leaves the stored row as it was. A save past its 20 s limit reports failure, but the write may still land and the Google call is spent.
+- A place id that does not match `^[A-Za-z0-9_-]+$` never reaches a Google URL.
 - No new dependency, no schema change, no new comment except where shown.
 - No `npx` for anything outside `node_modules`.
 
@@ -138,6 +141,19 @@ async def test_details_failures_raise_without_the_body(
     assert KEY not in str(caught.value)
 
 
+@pytest.mark.parametrize("place_id", ["../x", "a/b"])
+async def test_details_refuses_an_id_that_would_change_the_url(place_id: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=FULL_PLACE)
+
+    with pytest.raises(PlacesError):
+        await _client(handler).place_details(place_id)
+    assert seen == []
+
+
 async def test_details_transport_error_raises_places_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("slow")
@@ -177,7 +193,30 @@ and the method after `search_text`:
 
 Add to `backend/tests/api/test_bookmarks.py` (`timedelta` and `replace` imported from `datetime` and `dataclasses`; `utcnow` from `app.store.cache`):
 
+In `Harness.__init__`, keep the hygiene fake: add `self.fhrs = FakeFhrs()` before `self.services` and pass `self.fhrs` to `SearchService` instead of `FakeFhrs()`. Then add:
+
 ```python
+async def test_refresh_looks_up_hygiene_only_when_the_check_is_old() -> None:
+    h = Harness()
+    async with h.client() as c:
+        await search(c)
+        await set_saved(c, "p1", True)
+        h.places.details = gplace("p1")
+        h.fhrs.rating = 2
+        calls = len(h.fhrs.calls)
+
+        r = await refresh(c, "p1")
+
+        assert r.json()["place"]["hygieneRating"] == 5
+        assert len(h.fhrs.calls) == calls
+
+        age_row(h.cache, "p1")
+        r = await refresh(c, "p1")
+
+        assert r.json()["place"]["hygieneRating"] == 2
+        assert len(h.fhrs.calls) == calls + 1
+
+
 async def refresh(c: AsyncClient, place_id: str, headers: dict[str, str] = ALICE):
     return await c.post(
         "/api/bookmarks/refresh", json={"placeId": place_id}, headers=headers
@@ -277,6 +316,12 @@ FIELD_MASK = ",".join(f"places.{field}" for field in _FIELDS)
 DETAILS_FIELD_MASK = ",".join(_FIELDS)
 ```
 
+Above `_PHOTO_REF`:
+
+```python
+_PLACE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
+```
+
 Add to the `GooglePlacesClient` protocol:
 
 ```python
@@ -287,6 +332,8 @@ Add to `HttpGooglePlacesClient` after `search_text`:
 
 ```python
     async def place_details(self, place_id: str) -> GooglePlace:
+        if not _PLACE_ID.match(place_id):
+            raise PlacesError("place details refused a malformed id")
         headers = {
             "X-Goog-Api-Key": self._key,
             "X-Goog-FieldMask": DETAILS_FIELD_MASK,
@@ -527,7 +574,7 @@ describe("SavedRefresh", () => {
 Add to `frontend/app/page-bookmarks.test.tsx`, inside `describe("Page bookmarks")` (`within` added to the `@testing-library/react` import):
 
 ```tsx
-  const older = { ...kept, updatedAt: "2026-01-05T12:00:00+00:00" };
+  const older = { ...kept, whyThis: "Near the river.", updatedAt: "2026-01-05T12:00:00+00:00" };
   const fresh = {
     ...kept,
     updatedAt: "2026-12-13T12:00:00+00:00",
@@ -549,6 +596,7 @@ Add to `frontend/app/page-bookmarks.test.tsx`, inside `describe("Page bookmarks"
     await userEvent.click(overlay.getByRole("button", { name: "Refresh" }));
     expect(await overlay.findByText("Updated 13 Dec 2026")).toBeInTheDocument();
     expect(overlay.getByText("2 New Street")).toBeInTheDocument();
+    expect(screen.getAllByText("Near the river.").length).toBeGreaterThan(0);
     await userEvent.click(overlay.getByRole("button", { name: "Close" }));
     expect((await openCard("kept-one")).getByText("2 New Street")).toBeInTheDocument();
   });
@@ -678,7 +726,11 @@ export function SavedRefresh({
 ```ts
   async function refreshSaved(place: PlaceResult) {
     const fresh = await refreshBookmark(place.id);
-    const swap = (list: PlaceResult[]) => list.map((p) => (p.id === fresh.id ? fresh : p));
+    // Keep what the api never sends; drop what it omits on purpose (no photo, badge hidden).
+    const swap = (list: PlaceResult[]) =>
+      list.map((p) =>
+        p.id === fresh.id ? { ...p, photo: undefined, hygieneRating: undefined, ...fresh } : p,
+      );
     setSaved(swap);
     setResults((prev) => prev && swap(prev));
   }
@@ -782,6 +834,7 @@ Expected: all pass. If Chromium cannot start in the sandbox, the PR's `build` jo
 
 - [ ] **Step 4: Docs**
 
+- `docs/development.md`, end of the "Saved places" paragraph, add: ``` `POST /api/bookmarks/refresh` with `{"placeId": "..."}` fetches one saved place from Google Place Details again and returns `{"place": card}` (`404` unless the user has saved it, `503` when Google or the database fails); each call is billed.```
 - `README.md`, "Detail view" bullet, add: `A saved place shows when its Google data was fetched and has a Refresh button.`
 - `README.md`, the paragraph naming `/api/bookmarks`, add: `The detail view's Refresh button calls /api/bookmarks/refresh, the only call that fetches a saved place from Google again.`
 - `AGENTS.md`, `backend/` bullet: after "`/api/bookmarks` (the user's saved places)" add "with `/api/bookmarks/refresh` (one Google Place Details call for a saved place)".
@@ -790,12 +843,21 @@ Expected: all pass. If Chromium cannot start in the sandbox, the PR's `build` jo
 - [ ] **Step 5: Commit, check, PR**
 
 ```bash
-git add frontend/e2e README.md AGENTS.md docs && git commit -m "RR-79: browser test and docs for refreshing a saved place"
+git add frontend/e2e README.md AGENTS.md docs/development.md docs/specs && git commit -m "RR-79: browser test and docs for refreshing a saved place"
 ./scripts/ci-local.sh
 ```
 
 Expected: every step passes except the known local `actionlint` SC2337 finding. Then `auditing-branch-changes`, draft PR, CI, `gh pr ready`.
 
-## Owner gate
+The PR description carries:
 
-After the Deploy: open a saved place, press `Refresh`; the date becomes today.
+```
+Comments: frontend/app/types.ts: says when `updatedAt` is absent, which the type cannot show
+Comments: backend/app/places/service.py: says why the requested id overrides Google's
+Comments: frontend/app/page.tsx: says why two card fields are cleared before the merge
+```
+
+## Owner gates
+
+1. Before the Deploy, a local run (schema `rr_dev`, only on the owner's yes): save a place, open it, press `Refresh`; the date is today. Open an unsaved place; there is no Refresh button.
+2. After the Deploy: open a saved place, press `Refresh`; the date becomes today.

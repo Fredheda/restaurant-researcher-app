@@ -12,7 +12,7 @@
 - A saved place gets an "Updated <date>" line and a **Refresh** button in its detail view.
 - One press makes one Google Place Details call for that place and stores the answer. Nothing refreshes on its own.
 - One PR, backend and frontend. No schema change, no new Azure resource.
-- Owner actions: merge, Deploy.
+- Owner actions: merge, local run, Deploy.
 - Cost: free up to 1,000 refreshes a month, then $20 per 1,000.
 
 ## Decisions
@@ -26,7 +26,7 @@ Owner, 2026-12-13:
 
 1. **Where:** the detail view of a saved place, opened from either tab. Unsaved places show neither the line nor the button. Owner, 2026-12-13: "on each", one button per saved place and no "Refresh all".
 2. **Date:** each card carries `updatedAt`, the time its Google fields were fetched. The view shows `Updated 13 Dec 2026` (London time). A search that returns the place also renews it.
-3. **Button:** `Refresh`; `Refreshing…` and disabled while the call runs. On success the open view, the saved list and a matching result card show the new data. On failure an alert says `Could not refresh <name>. Try again.` and the old data stays.
+3. **Button:** `Refresh`; `Refreshing…` and disabled while the call runs. On success the open view, the saved list and a matching result card show the new data. On failure an alert says `Could not refresh <name>. Try again.` and the view keeps the old data. If Google fails, the stored row is unchanged. If only the save passes its 20 s limit, the write may still land and the Google call is spent.
 4. **API:** `POST /api/bookmarks/refresh` with `{placeId}` answers `200 {place: card}`. `404 {error: "not saved"}` if the signed-in user has not saved that place, so only a saved place can cost a call. `503 {error: "refresh unavailable"}` if Google or the database fails. `401` and `422` as on the other routes. The web proxy already passes this path.
 5. **Google call:** `GET https://places.googleapis.com/v1/places/{id}` with the key in `X-Goog-Api-Key` and the search's field mask without the `places.` prefix. Same fields as search, so a refreshed card and a searched card are alike.
 6. **Stored:** the shared `rr.places` row is updated with the answer and `fetched_at`. The hygiene rating follows the search rule: looked up again only when its own check is older than 30 days. The backend identity already has `UPDATE`.
@@ -48,6 +48,7 @@ The mask includes rating, rating count, price level and opening hours, so a call
 - Automatic or bulk refresh.
 - Showing that a place closed or moved (`businessStatus`, `movedPlaceId`). Google documents no error for an obsolete ID; such a call shows the failure alert.
 - A limit on repeat presses: the button is disabled while a call runs, and only approved users reach the endpoint.
+- Updating searches the api process still holds in memory: reading such a search back by id shows the old card until it drops out of that list.
 
 ## Tests
 
