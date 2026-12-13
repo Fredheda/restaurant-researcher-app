@@ -1,0 +1,35 @@
+flowchart TB
+  subgraph browser[Browser]
+    overlay[Saved place detail view<br/>Updated date and Refresh]:::new
+    page[Page state]:::changed
+  end
+  subgraph web[Web app]
+    proxy["/api/* proxy"]:::same
+  end
+  subgraph backend[Backend api app]
+    route[POST /api/bookmarks/refresh]:::new
+    service[SearchService.refresh]:::new
+  end
+  subgraph data[Data]
+    places[(rr.places)]:::same
+    bookmarks[(rr.bookmarks)]:::same
+  end
+  subgraph external[External services]
+    google[Google Place Details]:::new
+    fsa[FSA hygiene]:::same
+  end
+  subgraph legend[Legend]
+    n[new]:::new
+    c[changed]:::changed
+    u[unchanged]:::same
+  end
+  overlay -->|press| page -->|POST| proxy --> route
+  route -->|is it saved?| bookmarks
+  route --> service
+  service -->|one call| google
+  service -.->|only if older than 30 days| fsa
+  service -->|update row| places
+  classDef new fill:#d4f4dd,stroke:#1a7f37,color:#111
+  classDef changed fill:#ffe8b3,stroke:#b26a00,color:#111
+  classDef same fill:#e6e6e6,stroke:#666,color:#111
+  linkStyle 0,1,2,3,4,5,6,7 stroke:#1a7f37
