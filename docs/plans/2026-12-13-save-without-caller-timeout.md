@@ -30,7 +30,7 @@ Run commands from the worktree root unless they say `cd backend`. Branch `rr-81-
 
 ## Task 1: tests first
 
-- [ ] **Step 1:** `backend/tests/places/test_service.py`: add `import time` after `import asyncio`, and `from app.places import service as service_module` before `from app.places.models import LatLng`. After the `T0 = ...` line add:
+- [x] **Step 1:** `backend/tests/places/test_service.py`: add `import time` after `import asyncio`, and `from app.places import service as service_module` before `from app.places.models import LatLng`. After the `T0 = ...` line add:
 
 ```python
 class ThreadedSaveCache(InMemoryPlaceCache):
@@ -75,12 +75,12 @@ async def test_wait_for_save_gives_up_at_the_limit_and_the_write_still_lands(
     assert await cache.get_search_by_id(result.id, "alice") is not None
 ```
 
-- [ ] **Step 2:** `backend/tests/store/test_cache.py`: delete `test_save_is_bounded_and_raises_on_timeout` (the limit moves to the service, where the second new test covers it).
-- [ ] **Step 3:** `cd backend && poetry run pytest -q tests/places` — expected: `2 failed`, both `AttributeError: ... has no attribute 'SAVE_TIMEOUT_S'`.
+- [x] **Step 2:** `backend/tests/store/test_cache.py`: delete `test_save_is_bounded_and_raises_on_timeout` (the limit moves to the service, where the second new test covers it).
+- [x] **Step 3:** `cd backend && poetry run pytest -q tests/places` — expected: `2 failed`, both `AttributeError: ... has no attribute 'SAVE_TIMEOUT_S'`.
 
 ## Task 2: the change
 
-- [ ] **Step 1:** `backend/app/places/service.py`, after `LOOKUP_TIMEOUT_S = 1.0`:
+- [x] **Step 1:** `backend/app/places/service.py`, after `LOOKUP_TIMEOUT_S = 1.0`:
 
 ```python
 # Only for a caller that waits for the save (the agent). A background save has
@@ -89,7 +89,7 @@ async def test_wait_for_save_gives_up_at_the_limit_and_the_write_still_lands(
 SAVE_TIMEOUT_S = 20.0
 ```
 
-- [ ] **Step 2:** same file, in `search` replace
+- [x] **Step 2:** same file, in `search` replace
 
 ```python
             saved = await self._save(stored, cached)
@@ -105,7 +105,7 @@ with
             task = asyncio.create_task(self._save(stored, cached, None))
 ```
 
-- [ ] **Step 3:** same file, replace
+- [x] **Step 3:** same file, replace
 
 ```python
     async def _save(self, stored: StoredSearch, cached: list[CachedPlace]) -> bool:
@@ -133,7 +133,7 @@ with
         except Exception as error:  # noqa: BLE001 - the answer is already out
 ```
 
-- [ ] **Step 4:** `backend/app/store/cache.py`, in the `TimeoutCache` docstring replace
+- [x] **Step 4:** `backend/app/store/cache.py`, in the `TimeoutCache` docstring replace
 
 ```
     - `save_timeout_s` bounds a save; a timeout raises, so the caller knows
@@ -147,12 +147,12 @@ with
       wait does not stop the write.
 ```
 
-- [ ] **Step 5:** same file: delete the parameter line `save_timeout_s: float = 20.0,` and the line `self._save = save_timeout_s`, and replace `await asyncio.wait_for(self._inner.save(search, places), self._save)` with `await self._inner.save(search, places)`.
-- [ ] **Step 6:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `199 passed`, `All checks passed!`, `45 files already formatted`, `0 errors`.
+- [x] **Step 5:** same file: delete the parameter line `save_timeout_s: float = 20.0,` and the line `self._save = save_timeout_s`, and replace `await asyncio.wait_for(self._inner.save(search, places), self._save)` with `await self._inner.save(search, places)`.
+- [x] **Step 6:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `199 passed`, `All checks passed!`, `45 files already formatted`, `0 errors`.
 
 ## Task 3: docs
 
-- [ ] **Step 1:** `docs/development.md`, in the "Saved places" paragraph replace
+- [x] **Step 1:** `docs/development.md`, in the "Saved places" paragraph replace
 
 `in the worst case a save therefore takes about 40 seconds (up to 20 for the search's own save, then up to 20 for the store).`
 
@@ -160,7 +160,7 @@ with
 
 `while the database resumes after a pause, a save therefore waits for it (the connect retry, about 36 seconds of waits plus each attempt's login time), then up to 20 seconds for the store; the web app gives up after 60 seconds and rolls the button back, and the write still lands.`
 
-- [ ] **Step 2:** `grep -rn "save_timeout_s" backend docs/development.md AGENTS.md` — expected: no output.
+- [x] **Step 2:** `grep -rn "save_timeout_s" backend docs/development.md AGENTS.md` — expected: no output.
 
 ## Task 4: gates
 
