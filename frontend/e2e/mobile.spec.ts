@@ -35,7 +35,6 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   await page.goto("/");
   expect(await pageScrollsSideways(page)).toBe(false);
 
-  // The chat is a bottom sheet: unreachable until opened.
   await expect(chatInput(page)).toBeHidden();
   await openChatButton(page).click();
   await expect(chatInput(page)).toBeVisible();
@@ -60,7 +59,6 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   await expect(chatInput(page)).toBeHidden();
   expect((await card(page, FOGO).boundingBox())!.width).toBeGreaterThan(WIDTH - 40);
 
-  // Overlay and its route map fit inside the phone viewport.
   await cardOpenButton(page, FOGO).click();
   const overlay = detailOverlay(page);
   await expect(overlay).toBeVisible();
@@ -73,7 +71,6 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   expect(mapBox.x).toBeGreaterThanOrEqual(0);
   expect(mapBox.x + mapBox.width).toBeLessThanOrEqual(WIDTH);
 
-  // Rating sheet stacks into one column and fits.
   await rateButton(page).click();
   const sheet = ratingSheet(page);
   await expect(sheet).toBeVisible();
@@ -84,7 +81,6 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   await closeButton(sheet).click();
   await closeButton(detailOverlay(page)).click();
 
-  // Compare panel fits too.
   await selectCheckbox(page, "Sabor").check();
   await selectCheckbox(page, "Fogo de Chão").check();
   await compareButton(page).click();

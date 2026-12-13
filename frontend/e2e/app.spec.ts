@@ -92,7 +92,6 @@ test("long detail content scrolls inside the overlay", async ({ page }) => {
   await expect(overlay).toBeVisible();
   const viewportHeight = page.viewportSize()!.height;
 
-  // The overlay stays inside the viewport and holds more than it shows.
   const box = (await overlay.boundingBox())!;
   expect(box.height).toBeLessThanOrEqual(viewportHeight);
   const { scrollHeight, clientHeight } = await overlay.evaluate((el) => ({
@@ -101,7 +100,6 @@ test("long detail content scrolls inside the overlay", async ({ page }) => {
   }));
   expect(scrollHeight).toBeGreaterThan(clientHeight);
 
-  // Scrolling reaches the end of the content, and the page behind does not scroll.
   await overlay.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const last = (await lastChild(overlay).boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(box.y + box.height + 1);
