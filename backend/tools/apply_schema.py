@@ -47,7 +47,9 @@ DEV_TABLE_COUNTS_QUERY = LIVE_NAME.sub(DEV_SCHEMA, TABLE_COUNTS_QUERY)
 # database admin: a grant on it or on one of its objects, a database-wide
 # permission other than connecting and viewing definitions, or a role.
 DEV_ACCESS_QUERY = (
-    "SELECT pr.name, pe.permission_name, pe.state_desc "
+    # permission_name has the catalog's own collation; the role names it is
+    # unioned with have the database's, and SQL Server refuses the mix.
+    "SELECT pr.name, pe.permission_name COLLATE DATABASE_DEFAULT, pe.state_desc "
     "FROM sys.database_permissions pe JOIN sys.database_principals pr "
     "ON pr.principal_id = pe.grantee_principal_id "
     f"WHERE (pe.class = 3 AND pe.major_id = SCHEMA_ID('{DEV_SCHEMA}')) "
