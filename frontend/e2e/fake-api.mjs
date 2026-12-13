@@ -3,6 +3,7 @@
 // forwards (401 otherwise, like the real api). A query containing "slow" waits
 // 1.5 s; one containing "fail" gets 502. GET and POST /api/bookmarks keep a
 // per-user list in memory (404 for a place the searches never returned).
+// POST /api/bookmarks/refresh gives a saved place a newer date.
 // Port: E2E_API_PORT (default 3918).
 import { createServer } from "node:http";
 
@@ -14,6 +15,7 @@ const place = (id, name) => ({
   type: "Ramen",
   neighbourhood: "Soho",
   priceTier: "££",
+  updatedAt: "2026-01-05T12:00:00+00:00",
   overview: {
     rating: 4.5,
     reviewCount: 120,
@@ -53,9 +55,27 @@ function bookmarks(request, response) {
   });
 }
 
+function refresh(request, response) {
+  const user = request.headers["x-ms-client-principal-id"];
+  if (!user) return json(response, 401, { error: "sign-in required" });
+  let raw = "";
+  request.on("data", (chunk) => (raw += chunk));
+  request.on("end", () => {
+    const list = saved.get(user) ?? [];
+    const found = list.find((p) => p.id === JSON.parse(raw).placeId);
+    if (!found) return json(response, 404, { error: "not saved" });
+    const fresh = { ...found, updatedAt: "2026-12-13T12:00:00+00:00" };
+    saved.set(user, list.map((p) => (p === found ? fresh : p)));
+    json(response, 200, { place: fresh });
+  });
+}
+
 const server = createServer((request, response) => {
   if (request.method === "GET" && request.url === "/health") {
     return json(response, 200, { ok: true });
+  }
+  if (request.method === "POST" && request.url === "/api/bookmarks/refresh") {
+    return refresh(request, response);
   }
   if (request.url === "/api/bookmarks" && ["GET", "POST"].includes(request.method ?? "")) {
     return bookmarks(request, response);
