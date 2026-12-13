@@ -11,7 +11,7 @@ class LatLng:
 
 @dataclass(frozen=True)
 class GooglePlace:
-    """One place from Text Search (New), reduced to what the card needs."""
+    """One place from Google Places (New), reduced to what the card needs."""
 
     id: str
     name: str

@@ -259,6 +259,25 @@ describe("Page bookmarks", () => {
     expect((await openCard("kept-one")).getByText("2 New Street")).toBeInTheDocument();
   });
 
+  it("allows no second call by closing and reopening, and still reports the failure", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const fetchMock = stubApi((url) =>
+      url === "/api/bookmarks/refresh"
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : Response.json({ places: [older] }),
+    );
+    render(<Page />);
+    const first = await openCard("kept-one");
+    await userEvent.click(first.getByRole("button", { name: "Refresh" }));
+    await userEvent.click(first.getByRole("button", { name: "Close" }));
+    const again = await openCard("kept-one");
+    expect(again.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    expect(bodies(fetchMock, "POST")).toHaveLength(1);
+    await act(async () => answer(Response.json({}, { status: 503 })));
+    expect(again.getByRole("alert")).toHaveTextContent("Could not refresh Kept One. Try again.");
+    expect(again.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
   it("does not bring back a place removed while it was refreshing", async () => {
     let answer: (response: Response) => void = () => undefined;
     stubApi((url, init) => {

@@ -83,6 +83,8 @@ flowchart TB
 - No new dependency, no schema change, no new comment except where shown.
 - No `npx` for anything outside `node_modules`.
 
+Changed in review (PR #109): the pending and failed states live in `page.tsx`, not in `SavedRefresh`, so closing and reopening the view cannot start a second paid call.
+
 ## Review Focus
 
 - Google answers with a different `id` than requested: the row for the saved id must be updated (Task 1 test).
@@ -100,7 +102,7 @@ flowchart TB
 **Interfaces:**
 - Produces: `POST /api/bookmarks/refresh` `{placeId}` → `{place: card}`; every card has `updatedAt` (ISO 8601).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `backend/tests/places/test_google.py` (and `DETAILS_FIELD_MASK` to its import from `app.places.google`):
 
@@ -285,12 +287,12 @@ async def test_refresh_needs_a_principal_and_a_place_id() -> None:
         assert h.places.details_calls == []
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd backend && poetry run pytest -q tests/places/test_google.py tests/store/test_cache.py tests/api/test_bookmarks.py`
 Expected: FAIL (`ImportError: DETAILS_FIELD_MASK`, no `save_place`, route 404 `not found`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `backend/app/places/google.py`: change the module docstring's first line to `"""Google Places API (New): Text Search, Place Details and photo links.` Replace the `MEDIA_URL` and `FIELD_MASK` block with:
 
@@ -484,12 +486,12 @@ In the module docstring, after the `/api/bookmarks` item:
   Google again and returns `{place}`; 404 unless the user has saved it.
 ```
 
-- [ ] **Step 4: Run all backend checks**
+- [x] **Step 4: Run all backend checks**
 
 Run: `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend && git commit -m "RR-79: refresh one saved place from Google Place Details"
@@ -506,7 +508,7 @@ git add backend && git commit -m "RR-79: refresh one saved place from Google Pla
 - Consumes: the route and `updatedAt` from Task 1.
 - Produces: `refreshBookmark(placeId: string): Promise<PlaceResult>`; `SavedRefresh({ place, onRefresh })`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `frontend/app/bookmarks.test.ts` (and `refreshBookmark` to the import):
 
@@ -628,12 +630,12 @@ No separate test for "unsaved places show no button": add one assertion to the e
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd frontend && npx vitest run app/bookmarks.test.ts app/saved-refresh.test.tsx app/page-bookmarks.test.tsx`
 Expected: FAIL (`refreshBookmark` is not a function, `./saved-refresh` missing, no "Updated" text).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `frontend/app/types.ts`, after `enriching?: boolean;`:
 
@@ -742,12 +744,12 @@ and on `<DetailOverlay>`:
           onRefresh={refreshSaved}
 ```
 
-- [ ] **Step 4: Run all frontend checks**
+- [x] **Step 4: Run all frontend checks**
 
 Run: `cd frontend && npm test && npm run lint && npx tsc --noEmit && npm run build`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend && git commit -m "RR-79: Refresh button and Updated date on a saved place"
@@ -758,7 +760,7 @@ git add frontend && git commit -m "RR-79: Refresh button and Updated date on a s
 **Files:**
 - Modify: `frontend/e2e/fake-api.mjs`, `frontend/e2e/selectors.ts`, `frontend/e2e/bookmarks.spec.ts`, `README.md`, `docs/development.md` if it lists the bookmark routes, `AGENTS.md`
 
-- [ ] **Step 1: Write the browser test**
+- [x] **Step 1: Write the browser test**
 
 `frontend/e2e/bookmarks.spec.ts`, before `test.describe("at 360 px"` (add `cardOpenButton`, `detailOverlay`, `refreshButton` to the import):
 
@@ -787,12 +789,12 @@ test.describe("refreshing", () => {
 export const refreshButton = (page: Page) => page.getByRole("button", { name: "Refresh", exact: true });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd frontend && npm run build && npm run e2e`
 Expected: the new test FAILS on "Updated 5 Jan 2026" (the fake api sends no date).
 
-- [ ] **Step 3: Teach the fake api**
+- [x] **Step 3: Teach the fake api**
 
 `frontend/e2e/fake-api.mjs`: add to the object `place` returns, after `priceTier`:
 
@@ -832,7 +834,7 @@ and add `POST /api/bookmarks/refresh gives a saved place a newer date.` to the f
 Run: `cd frontend && npm run e2e`
 Expected: all pass. If Chromium cannot start in the sandbox, the PR's `build` job is the run.
 
-- [ ] **Step 4: Docs**
+- [x] **Step 4: Docs**
 
 - `docs/development.md`, end of the "Saved places" paragraph, add: ``` `POST /api/bookmarks/refresh` with `{"placeId": "..."}` fetches one saved place from Google Place Details again and returns `{"place": card}` (`404` unless the user has saved it, `503` when Google or the database fails); each call is billed.```
 - `README.md`, "Detail view" bullet, add: `A saved place shows when its Google data was fetched and has a Refresh button.`
@@ -840,7 +842,7 @@ Expected: all pass. If Chromium cannot start in the sandbox, the PR's `build` jo
 - `AGENTS.md`, `backend/` bullet: after "`/api/bookmarks` (the user's saved places)" add "with `/api/bookmarks/refresh` (one Google Place Details call for a saved place)".
 - `docs/specs/2026-12-13-saved-place-refresh.md`: `Status: done (PR #<n>)` once the PR number exists.
 
-- [ ] **Step 5: Commit, check, PR**
+- [x] **Step 5: Commit, check, PR**
 
 ```bash
 git add frontend/e2e README.md AGENTS.md docs/development.md docs/specs && git commit -m "RR-79: browser test and docs for refreshing a saved place"

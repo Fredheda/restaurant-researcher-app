@@ -6,8 +6,8 @@ IF SCHEMA_ID('rr') IS NULL
     EXEC('CREATE SCHEMA rr');
 GO
 
--- Google place fields, refreshed when older than 30 days (Google's limit for
--- data other than the place id). Shared by all users.
+-- Google place fields as of fetched_at; a search fetches again after 30 days.
+-- Shared by all users.
 IF OBJECT_ID('rr.places', 'U') IS NULL
 CREATE TABLE rr.places (
     id             NVARCHAR(300)  NOT NULL CONSTRAINT pk_rr_places PRIMARY KEY,

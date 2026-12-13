@@ -1,7 +1,6 @@
-"use client";
-
-import { useState } from "react";
 import type { PlaceResult } from "./types";
+
+export type RefreshState = "idle" | "refreshing" | "failed";
 
 const DAY = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -12,29 +11,19 @@ const DAY = new Intl.DateTimeFormat("en-GB", {
 
 export function SavedRefresh({
   place,
+  state,
   onRefresh,
 }: {
   place: PlaceResult;
-  onRefresh: (place: PlaceResult) => Promise<void>;
+  state: RefreshState;
+  onRefresh: (place: PlaceResult) => void;
 }) {
-  const [state, setState] = useState<"idle" | "refreshing" | "failed">("idle");
-
-  async function refresh() {
-    setState("refreshing");
-    try {
-      await onRefresh(place);
-      setState("idle");
-    } catch {
-      setState("failed");
-    }
-  }
-
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-2 text-xs text-muted">
       {place.updatedAt && <span>Updated {DAY.format(new Date(place.updatedAt))}</span>}
       <button
         type="button"
-        onClick={refresh}
+        onClick={() => onRefresh(place)}
         disabled={state === "refreshing"}
         className="rounded-sm border border-hairline px-2 py-1 font-semibold text-ink disabled:opacity-50"
       >
