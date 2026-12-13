@@ -12,7 +12,8 @@ CREATE TABLE rr.bookmarks (
 );
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_bookmarks_user')
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_bookmarks_user'
+               AND object_id = OBJECT_ID('rr.bookmarks'))
     CREATE INDEX ix_rr_bookmarks_user ON rr.bookmarks (user_id, saved_at DESC);
 GO
 

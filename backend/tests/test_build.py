@@ -14,7 +14,12 @@ def test_without_sql_server_the_stores_are_in_memory() -> None:
 
 
 def test_with_sql_server_the_stores_are_sql_behind_timeouts() -> None:
-    env = {**BASE, "SQL_SERVER": "srv", "SQL_DATABASE": "db"}
+    env = {
+        **BASE,
+        "SQL_SERVER": "srv",
+        "SQL_DATABASE": "db",
+        "CONTAINER_APP_NAME": "api",
+    }
     services = build_services(load_settings(env, "api"))
     cache = services.search.cache
     assert isinstance(cache, TimeoutCache)

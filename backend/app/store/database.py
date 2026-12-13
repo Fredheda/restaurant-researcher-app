@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 Connect = Callable[[], Any]
 
+LIVE_SCHEMA = "rr"
+# Local runs only. The deployed apps' identity has no grant on it.
+DEV_SCHEMA = "rr_dev"
+
 ATTEMPTS = 5
 FIRST_WAIT_S = 3.0
 MAX_WAIT_S = 15.0

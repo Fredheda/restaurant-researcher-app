@@ -27,9 +27,9 @@ To run an app locally, put the variables in your shell (never in the repo). `bac
 | `GOOGLE_PLACES_API_KEY` | both | Places API (New) key; the agent runs the search in-process |
 | `OPENAI_API_KEY` | agent | model key |
 | `OPENAI_MODEL` | agent, optional | model name; the default is in `config.py` |
-| `SQL_SERVER`, `SQL_DATABASE` | optional | Azure SQL cache and user store; unset means in memory |
+| `SQL_SERVER`, `SQL_DATABASE` | optional | Azure SQL cache and user store (schema `rr` in a deployed app, `rr_dev` with `APP_ENV=local`; outside a deployed app they are refused without `APP_ENV=local`); unset means in memory |
 | `AZURE_CLIENT_ID` | deployed only | managed identity for SQL; unset means `az login` |
-| `APP_ENV` | optional | `local` accepts requests without the Easy Auth headers as a fixed dev user; refused when `SQL_SERVER` is set |
+| `APP_ENV` | optional | `local` is for local runs: a request without the Easy Auth headers becomes a fixed dev user and, with `SQL_SERVER` set, every read and write goes to schema `rr_dev`, never `rr`. Refused in a deployed app (`CONTAINER_APP_NAME` or `AZURE_CLIENT_ID` set) |
 
 Web app (read at runtime by `frontend/app/api/[...path]/route.ts` and `frontend/app/api/copilotkit/[[...slug]]/route.ts`):
 
@@ -44,13 +44,22 @@ APP_ROLE=api APP_ENV=local GOOGLE_PLACES_API_KEY=... poetry run uvicorn app.main
 curl -s localhost:8000/api/searches -H 'content-type: application/json' -d '{"query":"best ramen near Soho"}'
 ```
 
+A local run with the database uses `rr_dev`, built once by the owner (`./scripts/apply-schema.sh --dev`). With `SQL_SERVER`, `SQL_DATABASE` and the Places key in the shell, after `az login`, from `backend/` (on macOS the SQL driver needs Homebrew OpenSSL, hence the variable and the direct `python`):
+
+```bash
+APP_ROLE=api APP_ENV=local DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib" \
+  .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+and from `frontend/`: `API_URL=http://127.0.0.1:8000 ALLOW_ANONYMOUS=true npm run dev -- -H 127.0.0.1 --port 3000`.
+
 With the in-memory store, a search the agent ran is not visible to a separate local api process.
 
 A paused serverless database fails or times out the first connect while it resumes (error 40613 or a connection timeout; generally under a minute). The backend retries only the connect, up to 5 attempts with waits of 3, 6, 12 and 15 seconds (36 seconds of waiting, plus the driver's login timeout for each failed attempt: about 15 seconds, the ODBC default, not measured for this driver), and only for a driver `OperationalError` whose text is not `Invalid authorization specification` or `Server rejected the connection` (wrong login, missing database or access: never retried). Queries are never retried. Each retry logs the attempt number and the exception class. A search's database reads give up after 1 second and the answer comes from Google; saving a search for the agent and reading a search back by id can wait up to 20 seconds. A failed write of the signed-in user is tried again on the next request. The schema tool (`./scripts/apply-schema.sh`) uses the same rule for its own connect retry (8 attempts, 15 seconds apart): it retries any driver `OperationalError` except the two configuration errors, and prints `database is resuming, attempt N/8` for each retry.
 
 Saved places ("Want to try"): `GET /api/bookmarks` returns the signed-in user's saved places as cards, newest saved first; `POST /api/bookmarks` with `{"placeId": "...", "saved": true|false}` saves or removes one place (idempotent; `404` for a place no search has returned yet, `503` when the database fails or does not answer within 20 seconds). The list is private to the user and kept in `rr.bookmarks` (`backend/sql/004_bookmarks.sql`, which also grants the backend identity `DELETE` on that table). Run `./scripts/apply-schema.sh` before deploying a backend that serves it: without the table both routes answer `503`. A save first waits for the background saves of searches in the same process, so a tap right after a search finds its place row; in the worst case a save therefore takes about 40 seconds (up to 20 for the search's own save, then up to 20 for the store). A call answered `503` after the limit may still be written later by its thread; the page shows the server's list again on its next load.
 
-The schema scripts in `backend/sql/` are idempotent and applied by the owner before the first deploy with `./scripts/apply-schema.sh`: it needs `az login`, `SQL_SERVER` and `SQL_DATABASE` in the shell and the caller's IP on the SQL server firewall, and on macOS Homebrew OpenSSL (`brew install openssl@3`; the script checks that its `lib/libssl.3.dylib` exists, sets `DYLD_LIBRARY_PATH` to that folder for the one run of the virtualenv's Python, and stops with one line naming `brew install openssl@3` when it is missing: the SQL driver opens OpenSSL by a fixed path under a Homebrew folder that no longer holds openssl@3, and macOS drops `DYLD_*` variables when poetry's launcher starts, so the script does not go through `poetry run` there); `--dry-run` and `--check` need none of them, and `--verify` only reads. `003_backend_identity.sql` and the grant in `004_bookmarks.sql` need the signed-in user to be the server's Microsoft Entra admin. The apps never run DDL.
+The schema scripts in `backend/sql/` are idempotent and applied by the owner before the first deploy with `./scripts/apply-schema.sh`: it needs `az login`, `SQL_SERVER` and `SQL_DATABASE` in the shell and the caller's IP on the SQL server firewall, and on macOS Homebrew OpenSSL (`brew install openssl@3`; the script checks that its `lib/libssl.3.dylib` exists, sets `DYLD_LIBRARY_PATH` to that folder for the one run of the virtualenv's Python, and stops with one line naming `brew install openssl@3` when it is missing: the SQL driver opens OpenSSL by a fixed path under a Homebrew folder that no longer holds openssl@3, and macOS drops `DYLD_*` variables when poetry's launcher starts, so the script does not go through `poetry run` there); `--dry-run` and `--check` need none of them, and `--verify` only reads. `003_backend_identity.sql` and the grant in `004_bookmarks.sql` need the signed-in user to be the server's Microsoft Entra admin. The apps never run DDL. With `--dev` the same scripts build `rr_dev` for local runs, without any grant, and `--verify --dev` fails if anyone has been given access to it.
 
 ## Install and run
 

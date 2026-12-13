@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from app.store.database import DEV_SCHEMA, LIVE_SCHEMA
+
 Role = Literal["api", "agent"]
 ROLES: tuple[Role, ...] = ("api", "agent")
 
@@ -28,6 +30,10 @@ class Settings:
     sql_database: str | None
     azure_client_id: str | None
     app_env: str
+
+    @property
+    def sql_schema(self) -> str:
+        return DEV_SCHEMA if self.app_env == "local" else LIVE_SCHEMA
 
 
 def role_from_env(env: Mapping[str, str]) -> Role:
@@ -58,10 +64,15 @@ def load_settings(env: Mapping[str, str], role: str) -> Settings:
     sql_server = env.get("SQL_SERVER") or None
     sql_database = env.get("SQL_DATABASE") or None
     app_env = env.get("APP_ENV") or "production"
-    if app_env == "local" and sql_server:
-        raise ConfigError("APP_ENV=local is refused when SQL_SERVER is set")
+    # CONTAINER_APP_NAME is set by Azure Container Apps itself.
+    deployed = env.get("CONTAINER_APP_NAME") or env.get("AZURE_CLIENT_ID")
+    if app_env == "local" and deployed:
+        raise ConfigError("APP_ENV=local is refused in a deployed app")
     if sql_server and not sql_database:
         raise ConfigError("SQL_DATABASE is required when SQL_SERVER is set")
+    # Only the platform variable counts: a laptop may well set AZURE_CLIENT_ID.
+    if sql_server and app_env != "local" and not env.get("CONTAINER_APP_NAME"):
+        raise ConfigError("SQL_SERVER needs APP_ENV=local outside a deployed app")
     return Settings(
         role=role,  # type: ignore[arg-type]
         google_places_api_key=google_key,

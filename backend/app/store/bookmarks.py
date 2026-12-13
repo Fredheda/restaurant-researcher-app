@@ -59,8 +59,9 @@ class InMemoryBookmarkStore:
 
 
 class SqlBookmarkStore:
-    def __init__(self, connect: Connect) -> None:
+    def __init__(self, connect: Connect, schema: str) -> None:
         self._connect = connect
+        self._schema = schema
 
     async def _run(self, work: Callable[[Any], T]) -> T:
         def job() -> T:
@@ -77,8 +78,9 @@ class SqlBookmarkStore:
     async def saved(self, user_id: str) -> list[SavedPlace]:
         def work(cur: Any) -> list[SavedPlace]:
             cur.execute(
-                f"SELECT {PLACE_COLUMNS}, b.saved_at FROM rr.bookmarks b"
-                " JOIN rr.places p ON p.id = b.place_id WHERE b.user_id = ?"
+                f"SELECT {PLACE_COLUMNS}, b.saved_at FROM {self._schema}.bookmarks b"
+                f" JOIN {self._schema}.places p ON p.id = b.place_id"
+                " WHERE b.user_id = ?"
                 " ORDER BY b.saved_at DESC, b.place_id",
                 (user_id,),
             )
@@ -93,11 +95,13 @@ class SqlBookmarkStore:
         stamp = now.replace(tzinfo=None)
 
         def work(cur: Any) -> bool:
-            cur.execute("SELECT 1 FROM rr.places WHERE id = ?", (place_id,))
+            cur.execute(
+                f"SELECT 1 FROM {self._schema}.places WHERE id = ?", (place_id,)
+            )
             if cur.fetchone() is None:
                 return False
             cur.execute(
-                "MERGE rr.bookmarks WITH (HOLDLOCK) AS t"
+                f"MERGE {self._schema}.bookmarks WITH (HOLDLOCK) AS t"
                 " USING (SELECT ? AS user_id, ? AS place_id) AS s"
                 " ON t.user_id = s.user_id AND t.place_id = s.place_id"
                 " WHEN NOT MATCHED THEN INSERT (user_id, place_id, saved_at)"
@@ -111,7 +115,8 @@ class SqlBookmarkStore:
     async def remove(self, user_id: str, place_id: str) -> None:
         def work(cur: Any) -> None:
             cur.execute(
-                "DELETE FROM rr.bookmarks WHERE user_id = ? AND place_id = ?",
+                f"DELETE FROM {self._schema}.bookmarks"
+                " WHERE user_id = ? AND place_id = ?",
                 (user_id, place_id),
             )
 
