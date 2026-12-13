@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Spec:** `docs/specs/2026-12-13-dev-schema-for-local-runs.md`
 - **Tier:** non-trivial
-- **Status:** draft, waiting for specialist approval
+- **Status:** done (PR #103)
 - **Date:** 2026-12-13
 - **Schematic:** `diagrams/2026-12-13-dev-schema-for-local-runs.mmd`
 
