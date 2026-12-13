@@ -99,8 +99,8 @@ class TimeoutCache:
       paused database costs one timeout per window, not one per read.
     - `lookup_timeout_s` bounds fetching a search by id, which may wait for
       a paused database to resume; it ignores the trip.
-    - `save_timeout_s` bounds a save; a timeout raises, so the caller knows
-      the row is not stored.
+    - A save is not bounded here: the caller decides, because cancelling the
+      wait does not stop the write.
     """
 
     def __init__(
@@ -108,14 +108,12 @@ class TimeoutCache:
         inner: PlaceCache,
         read_timeout_s: float,
         lookup_timeout_s: float,
-        save_timeout_s: float = 20.0,
         trip_s: float = 30.0,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._inner = inner
         self._read = read_timeout_s
         self._lookup = lookup_timeout_s
-        self._save = save_timeout_s
         self._trip = timedelta(seconds=trip_s)
         self._clock = clock
         self._tripped_until: datetime | None = None
@@ -170,12 +168,10 @@ class TimeoutCache:
         )
 
     async def save(self, search: StoredSearch, places: Sequence[CachedPlace]) -> None:
-        await asyncio.wait_for(self._inner.save(search, places), self._save)
+        await self._inner.save(search, places)
 
 
-# --- SQL -----------------------------------------------------------------
-# Not testable offline; the statements stay trivial and are checked by the
-# live gate. The driver is synchronous, so every call runs in a thread.
+# The SQL driver is synchronous, so every call runs in a thread.
 
 PLACE_COLUMNS = (
     "id, name, address, postcode, neighbourhood, lat, lng, rating, review_count,"

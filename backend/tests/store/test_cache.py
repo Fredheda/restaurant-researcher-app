@@ -183,14 +183,6 @@ async def test_after_a_failed_read_later_reads_miss_at_once() -> None:
     assert inner.reads == 2
 
 
-async def test_save_is_bounded_and_raises_on_timeout() -> None:
-    cache = TimeoutCache(
-        FlakyCache(), read_timeout_s=0.1, lookup_timeout_s=0.1, save_timeout_s=0.05
-    )
-    with pytest.raises(TimeoutError):
-        await cache.save(search("s1"), [place("p1")])
-
-
 async def test_timeout_cache_passes_results_through() -> None:
     inner = InMemoryPlaceCache()
     cache = TimeoutCache(inner, read_timeout_s=1, lookup_timeout_s=1)

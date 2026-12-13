@@ -3,7 +3,7 @@
 - **Ticket:** RR-81
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small (coordinator review; the owner decides the direction, item 706)
-- **Status:** approved (owner chose direction A, item 706)
+- **Status:** done (PR #102)
 - **Date:** 2026-12-13
 - **Plan:** `../plans/2026-12-13-save-without-caller-timeout.md`
 - **Schematic:** `../plans/diagrams/2026-12-13-save-without-caller-timeout.mmd`
