@@ -38,7 +38,17 @@ def test_local_mode_uses_the_dev_principal_when_headers_are_absent() -> None:
     assert principal_from_headers(Headers({}), local=True) == DEV_PRINCIPAL
 
 
-def test_local_mode_with_sql_server_is_refused() -> None:
-    env = {"GOOGLE_PLACES_API_KEY": "k", "APP_ENV": "local", "SQL_SERVER": "s"}
+@pytest.mark.parametrize("marker", ["CONTAINER_APP_NAME", "AZURE_CLIENT_ID"])
+def test_local_mode_in_a_deployed_app_is_refused(marker: str) -> None:
+    env = {"GOOGLE_PLACES_API_KEY": "k", "APP_ENV": "local", marker: "x"}
     with pytest.raises(ConfigError, match="APP_ENV=local"):
         load_settings(env, "api")
+
+
+@pytest.mark.parametrize("extra", [{}, {"AZURE_CLIENT_ID": "x"}])
+def test_a_database_outside_a_deployed_app_needs_local_mode(
+    extra: dict[str, str],
+) -> None:
+    env = {"GOOGLE_PLACES_API_KEY": "k", "SQL_SERVER": "s", "SQL_DATABASE": "d"}
+    with pytest.raises(ConfigError, match="APP_ENV=local"):
+        load_settings({**env, **extra}, "api")

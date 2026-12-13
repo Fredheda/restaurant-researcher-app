@@ -3,7 +3,7 @@
 - **Ticket:** RR-84
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (auth switch and database)
-- **Status:** draft, waiting for specialist approval
+- **Status:** done (PR #103)
 - **Date:** 2026-12-13
 - **Plan:** `../plans/2026-12-13-dev-schema-for-local-runs.md`
 - **Schematic:** `../plans/diagrams/2026-12-13-dev-schema-for-local-runs.mmd`

@@ -44,11 +44,13 @@ CREATE TABLE rr.searches (
 );
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_searches_key')
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_searches_key'
+               AND object_id = OBJECT_ID('rr.searches'))
     CREATE INDEX ix_rr_searches_key ON rr.searches (search_key, created_at DESC);
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_searches_user')
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_searches_user'
+               AND object_id = OBJECT_ID('rr.searches'))
     CREATE INDEX ix_rr_searches_user ON rr.searches (user_id, created_at DESC);
 GO
 

@@ -9,6 +9,7 @@ from tools import apply_schema
 from tools.apply_schema import (
     BACKEND_IDENTITY,
     DATABASE_NAME_QUERY,
+    DEV_ACCESS_QUERY,
     SCHEMA_GRANTS_QUERY,
     SQL_DIR,
     TABLE_COUNTS_QUERY,
@@ -41,11 +42,12 @@ class FakeCursor:
             raise RuntimeError(f"cannot reach {SERVER}: boom")
         if sql == DATABASE_NAME_QUERY:
             self.description, self.rows = [("name",)], [("appdb",)]
-        elif sql == TABLE_COUNTS_QUERY:
-            self.description, self.rows = (
-                [("table_name",), ("row_count",)],
-                [("users", 2)],
-            )
+        elif sql == DEV_ACCESS_QUERY:
+            self.description = [("name",), ("permission_name",), ("state_desc",)]
+            self.rows = self.conn.access
+        elif "row_count" in sql:
+            self.description = [("table_name",), ("row_count",)]
+            self.rows = self.conn.tables
         elif sql == SCHEMA_GRANTS_QUERY:
             self.description = [("name",), ("permission_name",), ("state_desc",)]
             self.rows = self.conn.grants
@@ -64,9 +66,13 @@ class FakeConnection:
         self,
         fail_on: str | None = None,
         grants: list[tuple[str, str, str]] | None = None,
+        access: list[tuple[str, str, str]] | None = None,
+        tables: list[tuple[str, int]] | None = None,
     ) -> None:
         self.fail_on = fail_on
         self.grants = FULL_GRANTS if grants is None else grants
+        self.access = access or []
+        self.tables = [("users", 2)] if tables is None else tables
         self.executed: list[str] = []
         self.closed = False
 
@@ -191,6 +197,7 @@ def test_run_applies_batches_in_order_on_one_connection_and_closes_it(
     assert run.conn_strs == [f"Server={SERVER};Database=appdb;Encrypt=yes;"]
     assert run.out.getvalue().splitlines() == [
         "Target database: appdb",
+        "Target schema: rr",
         "apply 001_a.sql batch 1/2",
         "apply 001_a.sql batch 2/2",
         "apply 002_b.sql batch 1/1",
@@ -370,7 +377,12 @@ def test_two_flags_or_an_unknown_flag_exit_2(argv: list[str]) -> None:
 
 
 def test_verify_queries_are_read_only() -> None:
-    for query in (DATABASE_NAME_QUERY, TABLE_COUNTS_QUERY, SCHEMA_GRANTS_QUERY):
+    for query in (
+        DATABASE_NAME_QUERY,
+        TABLE_COUNTS_QUERY,
+        SCHEMA_GRANTS_QUERY,
+        DEV_ACCESS_QUERY,
+    ):
         assert query.startswith("SELECT")
         assert ";" not in query
         assert not re.search(
@@ -416,3 +428,70 @@ def test_verify_fails_when_a_grant_is_missing_denied_or_belongs_to_another_user(
     run = Run(["--verify"], ENV, conn=FakeConnection(grants=grants))
     assert run.code == 1
     assert "MISSING grants for" in run.err.getvalue()
+
+
+def test_dev_apply_builds_every_table_and_index_in_rr_dev_and_grants_nothing() -> None:
+    live = "\n".join(Run(["--check"], {}).out.getvalue().splitlines())
+    run = Run(["--dev"], ENV)
+    assert run.code == 0
+    assert "Target schema: rr_dev" in run.out.getvalue()
+    dev = "\n".join(run.conn.executed)
+    tables = re.findall(r"CREATE TABLE rr\.(\w+)", live)
+    assert tables
+    assert re.findall(r"CREATE TABLE rr_dev\.(\w+)", dev) == tables
+    assert not re.search(r"\brr\b", dev)
+    assert not re.search(r"\b(GRANT|CREATE USER)\b|" + BACKEND_IDENTITY, dev)
+    indexes = [b for b in run.conn.executed if "CREATE INDEX" in b]
+    assert len(indexes) == live.count("CREATE INDEX")
+    for batch in indexes:
+        assert "object_id = OBJECT_ID('rr_dev." in batch
+
+
+@pytest.mark.parametrize(
+    "batch",
+    [
+        "IF 1 = 1 GRANT SELECT ON SCHEMA::rr TO [someone];",
+        "EXEC('GRANT SELECT ON rr.a TO [someone]');",
+        f"EXEC sp_addrolemember 'db_datareader', '{BACKEND_IDENTITY}';",
+    ],
+)
+def test_dev_apply_drops_a_batch_that_could_give_access(
+    tmp_path: Path, batch: str
+) -> None:
+    write_sql(tmp_path, {"001_a.sql": f"CREATE TABLE rr.a (x INT);\nGO\n{batch}"})
+    run = Run(["--dev"], ENV, sql_dir=tmp_path)
+    assert run.conn.executed == ["CREATE TABLE rr_dev.a (x INT);", DEV_ACCESS_QUERY]
+
+
+def test_dev_apply_fails_when_the_database_already_gives_access() -> None:
+    access = [(BACKEND_IDENTITY, "SELECT", "GRANT")]
+    run = Run(["--dev"], ENV, conn=FakeConnection(access=access))
+    assert run.code == 1
+    assert "UNEXPECTED access" in run.err.getvalue()
+
+
+def test_dev_verify_fails_when_rr_dev_has_no_tables() -> None:
+    run = Run(["--verify", "--dev"], ENV, conn=FakeConnection(tables=[]))
+    assert run.code == 1
+    assert "no tables in rr_dev" in run.err.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("access", "code"),
+    [
+        ([], 0),
+        ([(BACKEND_IDENTITY, "SELECT", "DENY")], 0),
+        ([("admin", "db_owner", "ROLE")], 0),
+        ([(BACKEND_IDENTITY, "SELECT", "GRANT")], 1),
+        ([("public", "SELECT", "GRANT_WITH_GRANT_OPTION")], 1),
+        ([("someone", "db_datareader", "ROLE")], 1),
+    ],
+)
+def test_dev_verify_fails_when_anyone_was_given_access_to_rr_dev(
+    access: list[tuple[str, str, str]], code: int
+) -> None:
+    run = Run(["--verify", "--dev"], ENV, conn=FakeConnection(access=access))
+    assert run.code == code
+    assert ("UNEXPECTED access" in run.err.getvalue()) is bool(code)
+    assert "SCHEMA_ID('rr_dev')" in run.conn.executed[1]
+    assert BACKEND_IDENTITY not in run.conn.executed[1]
