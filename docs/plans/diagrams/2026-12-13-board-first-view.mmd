@@ -1,0 +1,28 @@
+flowchart TB
+  subgraph browser["Browser (frontend/app)"]
+    PAGE["page.tsx: results or first view, tab, clear"]
+    SEARCH["search-bar.tsx: clear button, Esc"]
+    BOARD["board.tsx: prompt and no-results text"]
+    SEED["demo seed cards"]
+  end
+
+  subgraph web["Web app"]
+    PROXY["/api/* proxy"]
+  end
+
+  subgraph backend["Backend api app"]
+    API["/api/searches, /api/bookmarks"]
+  end
+
+  SEARCH -->|"onResults, onClear"| PAGE --> BOARD
+  PAGE -->|"fetch"| PROXY --> API
+  SEARCH -->|"fetch"| PROXY
+  SEED -.->|"removed"| PAGE
+
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  classDef removed fill:#eeeeee,stroke:#757575,color:#000,stroke-dasharray:4
+  class PAGE,SEARCH,BOARD changed
+  class PROXY,API unchanged
+  class SEED removed
+  LEGEND["Legend: amber changed, grey unchanged, dashed removed"]:::unchanged
