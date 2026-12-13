@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from app.places.google import (
+    DETAILS_FIELD_MASK,
     FIELD_MASK,
     LONDON,
     HttpGooglePlacesClient,
@@ -232,3 +233,60 @@ async def test_photo_url_rejects_foreign_ref() -> None:
 
     assert await _client(handler).photo_url("../../evil") is None
     assert called is False
+
+
+async def test_details_request_shape_and_mapping() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=FULL_PLACE)
+
+    place = await _client(handler).place_details("ChIJ-koya")
+
+    request = seen[0]
+    assert request.method == "GET"
+    assert str(request.url) == "https://places.googleapis.com/v1/places/ChIJ-koya"
+    assert request.headers["X-Goog-Api-Key"] == KEY
+    assert request.headers["X-Goog-FieldMask"] == DETAILS_FIELD_MASK
+    assert DETAILS_FIELD_MASK.split(",") == [
+        field.removeprefix("places.") for field in FIELD_MASK.split(",")
+    ]
+    assert (place.name, place.rating, place.open_now) == ("Koya Soho", 4.6, True)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404, json={"error": {"message": KEY}}),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json={}),
+    ],
+)
+async def test_details_failures_raise_without_the_body(
+    response: httpx.Response,
+) -> None:
+    with pytest.raises(PlacesError) as caught:
+        await _client(lambda r: response).place_details("ChIJ-koya")
+    assert KEY not in str(caught.value)
+
+
+@pytest.mark.parametrize("place_id", ["../x", "a/b"])
+async def test_details_refuses_an_id_that_would_change_the_url(place_id: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=FULL_PLACE)
+
+    with pytest.raises(PlacesError):
+        await _client(handler).place_details(place_id)
+    assert seen == []
+
+
+async def test_details_transport_error_raises_places_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("slow")
+
+    with pytest.raises(PlacesError, match="ConnectTimeout"):
+        await _client(handler).place_details("ChIJ-koya")

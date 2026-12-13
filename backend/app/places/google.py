@@ -1,4 +1,4 @@
-"""Google Places API (New): Text Search and photo links.
+"""Google Places API (New): Text Search, Place Details and photo links.
 
 The field mask is the smallest one that fills a card. `rating`,
 `userRatingCount`, `priceLevel` and `currentOpeningHours` put Text Search in
@@ -17,25 +17,25 @@ import httpx
 from app.places.models import GooglePlace, LatLng
 
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+DETAILS_URL = "https://places.googleapis.com/v1/places/{place_id}"
 MEDIA_URL = "https://places.googleapis.com/v1/{name}/media"
 
-FIELD_MASK = ",".join(
-    f"places.{field}"
-    for field in (
-        "id",
-        "displayName",
-        "formattedAddress",
-        "addressComponents",
-        "location",
-        "rating",
-        "userRatingCount",
-        "priceLevel",
-        "currentOpeningHours.openNow",
-        "photos",
-        "primaryTypeDisplayName",
-        "types",
-    )
+_FIELDS = (
+    "id",
+    "displayName",
+    "formattedAddress",
+    "addressComponents",
+    "location",
+    "rating",
+    "userRatingCount",
+    "priceLevel",
+    "currentOpeningHours.openNow",
+    "photos",
+    "primaryTypeDisplayName",
+    "types",
 )
+FIELD_MASK = ",".join(f"places.{field}" for field in _FIELDS)
+DETAILS_FIELD_MASK = ",".join(_FIELDS)
 
 # Central London; the default bias when the caller gives no origin.
 LONDON = LatLng(51.5074, -0.1278)
@@ -52,6 +52,7 @@ PRICE_TIERS = {
     "PRICE_LEVEL_VERY_EXPENSIVE": "££££",
 }
 
+_PLACE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 _PHOTO_REF = re.compile(r"^places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+$")
 _NEIGHBOURHOOD_TYPES = ("neighborhood", "sublocality_level_1", "sublocality")
 
@@ -64,6 +65,8 @@ class GooglePlacesClient(Protocol):
     async def search_text(
         self, query: str, origin: LatLng | None
     ) -> list[GooglePlace]: ...
+
+    async def place_details(self, place_id: str) -> GooglePlace: ...
 
     async def photo_url(self, photo_ref: str, max_width: int = 800) -> str | None: ...
 
@@ -138,6 +141,26 @@ class HttpGooglePlacesClient:
             return [_to_place(raw) for raw in raw_places if raw.get("id")]
         except (ValueError, KeyError, TypeError, AttributeError):
             raise PlacesError("text search returned a bad body") from None
+
+    async def place_details(self, place_id: str) -> GooglePlace:
+        if not _PLACE_ID.match(place_id):
+            raise PlacesError("place details refused a malformed id")
+        headers = {
+            "X-Goog-Api-Key": self._key,
+            "X-Goog-FieldMask": DETAILS_FIELD_MASK,
+        }
+        try:
+            response = await self._client.get(
+                DETAILS_URL.format(place_id=place_id), headers=headers
+            )
+        except httpx.HTTPError as error:
+            raise PlacesError(f"place details failed: {type(error).__name__}") from None
+        if response.status_code != 200:
+            raise PlacesError(f"place details returned HTTP {response.status_code}")
+        try:
+            return _to_place(response.json())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise PlacesError("place details returned a bad body") from None
 
     async def photo_url(self, photo_ref: str, max_width: int = 800) -> str | None:
         """A short-lived https link to the photo, or None. Never raises:

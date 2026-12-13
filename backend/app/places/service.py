@@ -21,7 +21,7 @@ import re
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -191,6 +191,20 @@ class SearchService:
     async def cards(self, cached: Sequence[CachedPlace]) -> list[dict[str, Any]]:
         return await self._cards(cached, self._clock())
 
+    async def refresh(self, row: CachedPlace) -> CachedPlace:
+        """One Place Details call for a place, stored over its row."""
+        try:
+            found = await self._places.place_details(row.place.id)
+        except PlacesError as error:
+            logger.warning("place details failed: %s", error)
+            raise SearchError("refresh unavailable") from None
+        # Google may answer with a newer id; the bookmark points at the old one.
+        cached = await self._with_hygiene(
+            replace(found, id=row.place.id), row, self._clock()
+        )
+        await asyncio.wait_for(self._cache.save_place(cached), SAVE_TIMEOUT_S)
+        return cached
+
     async def drain(self) -> None:
         """Wait for background saves (tests, shutdown, and a bookmark save,
         which needs the place row of a search that has just answered)."""
@@ -305,6 +319,7 @@ def _card(cached: CachedPlace, photo: str | None, now: datetime) -> dict[str, An
         "type": p.type_label or "Restaurant",
         "neighbourhood": p.neighbourhood or "",
         "priceTier": p.price_tier,
+        "updatedAt": cached.fetched_at.isoformat(),
         "overview": {
             "rating": p.rating,
             "reviewCount": p.review_count,

@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Sequence
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -9,7 +10,7 @@ from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
 from app.store.bookmarks import InMemoryBookmarkStore, SavedPlace
-from app.store.cache import CachedPlace, InMemoryPlaceCache, StoredSearch
+from app.store.cache import CachedPlace, InMemoryPlaceCache, StoredSearch, utcnow
 from app.store.users import InMemoryUserStore
 from tests.fakes import FakeFhrs, FakePlaces, gplace
 
@@ -51,8 +52,9 @@ class Harness:
     def __init__(self, cache: InMemoryPlaceCache | None = None) -> None:
         self.cache = cache or InMemoryPlaceCache()
         self.places = FakePlaces([gplace("p1"), gplace("p2", rating=4.9)])
+        self.fhrs = FakeFhrs()
         self.services = Services(
-            search=SearchService(self.places, FakeFhrs(), self.cache),
+            search=SearchService(self.places, self.fhrs, self.cache),
             users=InMemoryUserStore(),
             bookmarks=InMemoryBookmarkStore(self.cache.places),
         )
@@ -172,6 +174,95 @@ async def test_a_store_that_hangs_is_503_after_the_timeout() -> None:
     for r in (listed, saved, removed):
         assert r.status_code == 503
         assert r.json() == {"error": "bookmarks unavailable"}
+
+
+async def refresh(c: AsyncClient, place_id: str, headers: dict[str, str] = ALICE):
+    return await c.post(
+        "/api/bookmarks/refresh", json={"placeId": place_id}, headers=headers
+    )
+
+
+def age_row(cache: InMemoryPlaceCache, place_id: str) -> datetime:
+    then = utcnow() - timedelta(days=45)
+    cache.places[place_id] = replace(
+        cache.places[place_id], fetched_at=then, hygiene_checked_at=then
+    )
+    return then
+
+
+async def test_refresh_stores_and_returns_the_new_google_data() -> None:
+    h = Harness()
+    async with h.client() as c:
+        await search(c)
+        await set_saved(c, "p1", True)
+        then = age_row(h.cache, "p1")
+        h.places.details = gplace("renamed-by-google", rating=3.1)
+
+        r = await refresh(c, "p1")
+
+        assert r.status_code == 200
+        card = r.json()["place"]
+        assert (card["id"], card["overview"]["rating"]) == ("p1", 3.1)
+        assert card["updatedAt"] > then.isoformat()
+        assert h.places.details_calls == ["p1"]
+        assert h.cache.places["p1"].place.rating == 3.1
+        assert "renamed-by-google" not in h.cache.places
+
+
+async def test_refresh_looks_up_hygiene_only_when_the_check_is_old() -> None:
+    h = Harness()
+    async with h.client() as c:
+        await search(c)
+        await set_saved(c, "p1", True)
+        h.places.details = gplace("p1")
+        h.fhrs.rating = 2
+        calls = len(h.fhrs.calls)
+
+        r = await refresh(c, "p1")
+
+        assert r.json()["place"]["hygieneRating"] == 5
+        assert len(h.fhrs.calls) == calls
+
+        age_row(h.cache, "p1")
+        r = await refresh(c, "p1")
+
+        assert r.json()["place"]["hygieneRating"] == 2
+        assert len(h.fhrs.calls) == calls + 1
+
+
+@pytest.mark.parametrize("place_id", ["p2", "nowhere"])
+async def test_refresh_refuses_a_place_the_user_has_not_saved(place_id: str) -> None:
+    h = Harness()
+    async with h.client() as c:
+        await search(c)
+        await set_saved(c, "p2", True, BOB)
+
+        r = await refresh(c, place_id)
+
+        assert (r.status_code, r.json()) == (404, {"error": "not saved"})
+        assert h.places.details_calls == []
+
+
+async def test_a_failed_refresh_keeps_the_old_row() -> None:
+    h = Harness()
+    async with h.client() as c:
+        await search(c)
+        await set_saved(c, "p1", True)
+        age_row(h.cache, "p1")
+        before = h.cache.places["p1"]
+
+        r = await refresh(c, "p1")
+
+        assert (r.status_code, r.json()) == (503, {"error": "refresh unavailable"})
+        assert h.cache.places["p1"] == before
+
+
+async def test_refresh_needs_a_principal_and_a_place_id() -> None:
+    h = Harness()
+    async with h.client() as c:
+        assert (await refresh(c, "p1", {})).status_code == 401
+        assert (await refresh(c, "")).status_code == 422
+        assert h.places.details_calls == []
 
 
 async def test_a_failing_store_is_503_without_detail() -> None:

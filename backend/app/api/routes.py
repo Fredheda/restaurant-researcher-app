@@ -9,6 +9,8 @@
   newest saved first. `POST /api/bookmarks` `{placeId, saved}` saves or
   removes one place (idempotent) and returns `{placeId, saved}`; 404 for a
   place the store has never seen. Both are private to the signed-in user.
+- `POST /api/bookmarks/refresh` `{placeId}` fetches one saved place from
+  Google again and returns `{place}`; 404 unless the user has saved it.
 """
 
 import asyncio
@@ -46,6 +48,10 @@ class SearchRequest(BaseModel):
 class BookmarkRequest(BaseModel):
     placeId: PlaceId
     saved: StrictBool
+
+
+class RefreshRequest(BaseModel):
+    placeId: PlaceId
 
 
 async def keepalive_stream(
@@ -129,6 +135,23 @@ def mount_api(app: FastAPI, services: Services) -> None:
             logger.warning("bookmark write failed: %s", type(error).__name__)
             return JSONResponse({"error": "bookmarks unavailable"}, status_code=503)
         return {"placeId": body.placeId, "saved": body.saved}
+
+    @router.post("/bookmarks/refresh")
+    async def refresh_bookmark(body: RefreshRequest, principal: Principal = signed_in):
+        try:
+            saved = await asyncio.wait_for(
+                services.bookmarks.saved(principal.id), services.bookmark_timeout_s
+            )
+            row = next(
+                (s.cached for s in saved if s.cached.place.id == body.placeId), None
+            )
+            if row is None:
+                return JSONResponse({"error": "not saved"}, status_code=404)
+            refreshed = await services.search.refresh(row)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("bookmark refresh failed: %s", type(error).__name__)
+            return JSONResponse({"error": "refresh unavailable"}, status_code=503)
+        return {"place": (await services.search.cards([refreshed]))[0]}
 
     @router.get("/searches/{search_id}/events")
     async def search_events(
