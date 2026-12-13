@@ -470,6 +470,12 @@ def test_dev_apply_fails_when_the_database_already_gives_access() -> None:
     assert "UNEXPECTED access" in run.err.getvalue()
 
 
+def test_dev_access_query_collates_the_catalog_column_it_unions_with_names() -> None:
+    grants, roles = DEV_ACCESS_QUERY.split(" UNION ALL ")
+    assert "pe.permission_name COLLATE DATABASE_DEFAULT" in grants
+    assert "r.name" in roles
+
+
 def test_dev_verify_fails_when_rr_dev_has_no_tables() -> None:
     run = Run(["--verify", "--dev"], ENV, conn=FakeConnection(tables=[]))
     assert run.code == 1
