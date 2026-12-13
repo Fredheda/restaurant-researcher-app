@@ -35,7 +35,7 @@ Work on branch `rr-84-code` from `origin/main`. Commands run from the repo root 
 
 ## Task 1: tests first
 
-- [ ] **Step 1:** create `backend/tests/store/test_schema.py`:
+- [x] **Step 1:** create `backend/tests/store/test_schema.py`:
 
 ```python
 import re
@@ -113,7 +113,7 @@ async def test_every_query_stays_in_the_schema_of_the_run(
         assert not re.search(rf"\b{other}\.", sql), sql
 ```
 
-- [ ] **Step 2:** `backend/tests/api/test_principal.py`: replace `test_local_mode_with_sql_server_is_refused` with:
+- [x] **Step 2:** `backend/tests/api/test_principal.py`: replace `test_local_mode_with_sql_server_is_refused` with:
 
 ```python
 @pytest.mark.parametrize("marker", ["CONTAINER_APP_NAME", "AZURE_CLIENT_ID"])
@@ -143,7 +143,7 @@ def test_a_database_outside_a_deployed_app_needs_local_mode(
     }
 ```
 
-- [ ] **Step 3:** `backend/tests/test_apply_schema.py`:
+- [x] **Step 3:** `backend/tests/test_apply_schema.py`:
   - add `DEV_ACCESS_QUERY,` to the `from tools.apply_schema import (...)` list, after `DATABASE_NAME_QUERY,`;
   - in `FakeCursor.execute` replace the whole `elif sql == TABLE_COUNTS_QUERY:` branch with
 
@@ -239,12 +239,12 @@ def test_dev_verify_fails_when_anyone_was_given_access_to_rr_dev(
     assert BACKEND_IDENTITY not in run.conn.executed[1]
 ```
 
-- [ ] **Step 4:** `cd backend && poetry run pytest -q` — expected: collection error for `tests/test_apply_schema.py` (`cannot import name 'DEV_ACCESS_QUERY'`).
-- [ ] **Step 5:** `cd backend && poetry run pytest -q tests/store/test_schema.py tests/api/test_principal.py` — expected: `6 failed, 6 passed`.
+- [x] **Step 4:** `cd backend && poetry run pytest -q` — expected: collection error for `tests/test_apply_schema.py` (`cannot import name 'DEV_ACCESS_QUERY'`).
+- [x] **Step 5:** `cd backend && poetry run pytest -q tests/store/test_schema.py tests/api/test_principal.py` — expected: `5 failed, 7 passed` (the live-schema case already passes).
 
 ## Task 2: the switch and the stores
 
-- [ ] **Step 1:** `backend/app/store/database.py`, after `Connect = Callable[[], Any]` and its blank line:
+- [x] **Step 1:** `backend/app/store/database.py`, after `Connect = Callable[[], Any]` and its blank line:
 
 ```python
 LIVE_SCHEMA = "rr"
@@ -252,7 +252,7 @@ LIVE_SCHEMA = "rr"
 DEV_SCHEMA = "rr_dev"
 ```
 
-- [ ] **Step 2:** `backend/app/config.py`: add `from app.store.database import DEV_SCHEMA, LIVE_SCHEMA` below the `typing` import block; in `Settings` after `app_env: str` add
+- [x] **Step 2:** `backend/app/config.py`: add `from app.store.database import DEV_SCHEMA, LIVE_SCHEMA` below the `typing` import block; in `Settings` after `app_env: str` add
 
 ```python
     @property
@@ -284,7 +284,7 @@ and after the two lines that raise `SQL_DATABASE is required when SQL_SERVER is 
         raise ConfigError("SQL_SERVER needs APP_ENV=local outside a deployed app")
 ```
 
-- [ ] **Step 3:** `backend/app/main.py`, in `build_services` replace the `cache = TimeoutCache(...)`, `users = ...` and `bookmarks = ...` statements of the SQL branch with
+- [x] **Step 3:** `backend/app/main.py`, in `build_services` replace the `cache = TimeoutCache(...)`, `users = ...` and `bookmarks = ...` statements of the SQL branch with
 
 ```python
         schema = settings.sql_schema
@@ -297,7 +297,7 @@ and after the two lines that raise `SQL_DATABASE is required when SQL_SERVER is 
         bookmarks = SqlBookmarkStore(connect, schema)
 ```
 
-- [ ] **Step 4:** `backend/app/store/cache.py`, `SqlPlaceCache`: the constructor becomes
+- [x] **Step 4:** `backend/app/store/cache.py`, `SqlPlaceCache`: the constructor becomes
 
 ```python
     def __init__(self, connect: Connect, schema: str) -> None:
@@ -350,7 +350,7 @@ f"INSERT INTO {self._schema}.search_results"
 " (search_id, place_id, rank)"
 ```
 
-- [ ] **Step 5:** `backend/app/store/users.py`, `SqlUserStore`: delete its docstring (`"""Not testable offline; checked by the live gate."""`, no longer true); the constructor becomes
+- [x] **Step 5:** `backend/app/store/users.py`, `SqlUserStore`: delete its docstring (`"""Not testable offline; checked by the live gate."""`, no longer true); the constructor becomes
 
 ```python
     def __init__(self, connect: Connect, schema: str, clock: Clock = utcnow) -> None:
@@ -366,7 +366,7 @@ f"MERGE {self._schema}.users WITH (HOLDLOCK) AS t"
 " USING (SELECT ? AS id) AS s"
 ```
 
-- [ ] **Step 6:** `backend/app/store/bookmarks.py`, `SqlBookmarkStore`: the constructor becomes
+- [x] **Step 6:** `backend/app/store/bookmarks.py`, `SqlBookmarkStore`: the constructor becomes
 
 ```python
     def __init__(self, connect: Connect, schema: str) -> None:
@@ -406,7 +406,7 @@ f"DELETE FROM {self._schema}.bookmarks"
 
 ## Task 3: the schema tool
 
-- [ ] **Step 1:** `backend/sql/001_rr_schema.sql`, the two index guards become
+- [x] **Step 1:** `backend/sql/001_rr_schema.sql`, the two index guards become
 
 ```sql
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_searches_key'
@@ -418,14 +418,14 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_searches_user'
                AND object_id = OBJECT_ID('rr.searches'))
 ```
 
-- [ ] **Step 2:** `backend/sql/004_bookmarks.sql`, the index guard becomes
+- [x] **Step 2:** `backend/sql/004_bookmarks.sql`, the index guard becomes
 
 ```sql
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_rr_bookmarks_user'
                AND object_id = OBJECT_ID('rr.bookmarks'))
 ```
 
-- [ ] **Step 3:** `backend/tools/apply_schema.py`. The import becomes `from app.store.database import DEV_SCHEMA, LIVE_SCHEMA, is_transient_connect_error`. After `SCHEMA_GRANTS_QUERY` add
+- [x] **Step 3:** `backend/tools/apply_schema.py`. The import becomes `from app.store.database import DEV_SCHEMA, LIVE_SCHEMA, is_transient_connect_error`. After `SCHEMA_GRANTS_QUERY` add
 
 ```python
 LIVE_NAME = re.compile(rf"\b{LIVE_SCHEMA}\b")
@@ -560,13 +560,13 @@ and after `        print(f"Target database: {settings.database}", file=out)` add
         print(f"Target schema: {DEV_SCHEMA if dev else LIVE_SCHEMA}", file=out)
 ```
 
-- [ ] **Step 4:** `scripts/apply-schema.sh`: the usage comment becomes `# Usage: ./scripts/apply-schema.sh [--dry-run | --check | --verify] [--dev]`.
-- [ ] **Step 5:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `215 passed`, `All checks passed!`, `46 files already formatted`, `0 errors`.
-- [ ] **Step 6:** `./scripts/apply-schema.sh --dry-run --dev` — expected: `001_rr_schema.sql`, `002_users.sql`, `004_bookmarks.sql`. `./scripts/apply-schema.sh --check --dev | grep -c -E 'GRANT|rr\.'` — expected: `0`.
+- [x] **Step 4:** `scripts/apply-schema.sh`: the usage comment becomes `# Usage: ./scripts/apply-schema.sh [--dry-run | --check | --verify] [--dev]`.
+- [x] **Step 5:** `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright` — expected: `215 passed`, `All checks passed!`, `46 files already formatted`, `0 errors`.
+- [x] **Step 6:** `./scripts/apply-schema.sh --dry-run --dev` — expected: `001_rr_schema.sql`, `002_users.sql`, `004_bookmarks.sql`. `./scripts/apply-schema.sh --check --dev | grep -c -E 'GRANT|rr\.'` — expected: `0`.
 
 ## Task 4: docs
 
-- [ ] **Step 1:** `docs/development.md`, replace the two table rows with
+- [x] **Step 1:** `docs/development.md`, replace the two table rows with
 
 ```markdown
 | `SQL_SERVER`, `SQL_DATABASE` | optional | Azure SQL cache and user store (schema `rr` in a deployed app, `rr_dev` with `APP_ENV=local`; outside a deployed app they are refused without `APP_ENV=local`); unset means in memory |
@@ -576,7 +576,7 @@ and after `        print(f"Target database: {settings.database}", file=out)` add
 | `APP_ENV` | optional | `local` is for local runs: a request without the Easy Auth headers becomes a fixed dev user and, with `SQL_SERVER` set, every read and write goes to schema `rr_dev`, never `rr`. Refused in a deployed app (`CONTAINER_APP_NAME` or `AZURE_CLIENT_ID` set) |
 ```
 
-- [ ] **Step 2:** same file, after the `curl` code block of the local api, add
+- [x] **Step 2:** same file, after the `curl` code block of the local api, add
 
 ````markdown
 A local run with the database uses `rr_dev`, built once by the owner (`./scripts/apply-schema.sh --dev`). With `SQL_SERVER`, `SQL_DATABASE` and the Places key in the shell, after `az login`, from `backend/` (on macOS the SQL driver needs Homebrew OpenSSL, hence the variable and the direct `python`):
@@ -589,9 +589,9 @@ APP_ROLE=api APP_ENV=local DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib" \
 and from `frontend/`: `API_URL=http://127.0.0.1:8000 ALLOW_ANONYMOUS=true npm run dev -- -H 127.0.0.1 --port 3000`.
 ````
 
-- [ ] **Step 3:** same file, in the paragraph "The schema scripts in `backend/sql/` are idempotent ..." append: ` With \`--dev\` the same scripts build \`rr_dev\` for local runs, without any grant, and \`--verify --dev\` fails if anyone has been given access to it.`
-- [ ] **Step 4:** `AGENTS.md`, the gotcha starting `` - `backend/sql/` scripts ``: after "`--verify` checks the backend identity's rights" add "; `--dev` targets `rr_dev`, the schema of local runs, which has no grants".
-- [ ] **Step 5:** `grep -rn "refused when .SQL_SERVER" backend docs/development.md AGENTS.md` — expected: no output.
+- [x] **Step 3:** same file, in the paragraph "The schema scripts in `backend/sql/` are idempotent ..." append: ` With \`--dev\` the same scripts build \`rr_dev\` for local runs, without any grant, and \`--verify --dev\` fails if anyone has been given access to it.`
+- [x] **Step 4:** `AGENTS.md`, the gotcha starting `` - `backend/sql/` scripts ``: after "`--verify` checks the backend identity's rights" add "; `--dev` targets `rr_dev`, the schema of local runs, which has no grants".
+- [x] **Step 5:** `grep -rn "refused when .SQL_SERVER" backend docs/development.md AGENTS.md` — expected: no output.
 
 ## Task 5: gates
 

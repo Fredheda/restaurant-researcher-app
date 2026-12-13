@@ -1,4 +1,4 @@
-"""The place and search cache, in memory (tests, local dev) or in SQL.
+"""The place and search cache, in memory (no database set) or in SQL.
 
 Place rows and search result lists are shared across users; a search row
 (its id) belongs to the user who ran it. `TimeoutCache` makes sure the
