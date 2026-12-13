@@ -1,0 +1,28 @@
+flowchart TB
+  subgraph web["Web app"]
+    PROXY["/api/* proxy: gives up after 60 s (unchanged)"]
+  end
+
+  subgraph backend["Backend"]
+    ROUTES["api/routes.py: POST /api/bookmarks calls drain() (unchanged)"]
+    AGENT["agent/tools.py: search_places, wait_for_save (unchanged)"]
+    SERVICE["places/service.py: _save(limit): background None, agent 20 s"]
+    TCACHE["store/cache.py: TimeoutCache.save no longer bounded"]
+    SQLC["store/cache.py: SqlPlaceCache, worker thread (unchanged)"]
+    RETRY["store/database.py: connect retry 3, 6, 12, 15 s (unchanged)"]
+  end
+
+  subgraph data["Data"]
+    DB[("Azure SQL serverless: rr.searches, rr.places (unchanged)")]
+  end
+
+  PROXY --> ROUTES
+  ROUTES -->|"drain: now waits for the real write"| SERVICE
+  AGENT -->|"limit 20 s"| SERVICE
+  SERVICE -->|"background: no limit"| TCACHE --> SQLC --> RETRY --> DB
+
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class SERVICE,TCACHE changed
+  class PROXY,ROUTES,AGENT,SQLC,RETRY,DB unchanged
+  LEGEND["Legend: amber changed, grey unchanged (nothing new)"]:::unchanged
