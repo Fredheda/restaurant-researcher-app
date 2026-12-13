@@ -43,6 +43,8 @@ BIAS_RADIUS_M = 15000.0
 PAGE_SIZE = 10
 # rr.places.photo_ref is NVARCHAR(1000); a longer ref is dropped, not truncated.
 MAX_PHOTO_REF = 1000
+MAX_AUTHOR = 200
+MAX_LINK = 1000
 
 PRICE_TIERS = {
     "PRICE_LEVEL_FREE": "£",
@@ -87,11 +89,34 @@ def _photo_ref(photos: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _https(url: Any) -> str | None:
+    if not isinstance(url, str):
+        return None
+    if url.startswith("//"):
+        url = f"https:{url}"
+    if url.startswith("https://") and len(url) <= MAX_LINK:
+        return url
+    return None
+
+
+def _credit(photo: dict[str, Any]) -> tuple[str, str | None, str | None]:
+    author = (photo.get("authorAttributions") or [{}])[0]
+    return (
+        (author.get("displayName") or "")[:MAX_AUTHOR],
+        _https(author.get("uri")),
+        _https(photo.get("googleMapsUri")),
+    )
+
+
 def _to_place(raw: dict[str, Any]) -> GooglePlace:
     components = raw.get("addressComponents") or []
     location = raw.get("location") or {}
     photos = raw.get("photos") or []
     review_count = raw.get("userRatingCount")
+    photo_ref = _photo_ref(photos)
+    author, author_url, maps_url = (
+        _credit(photos[0]) if photo_ref else (None, None, None)
+    )
     return GooglePlace(
         id=raw["id"],
         name=(raw.get("displayName") or {}).get("text") or raw["id"],
@@ -104,9 +129,12 @@ def _to_place(raw: dict[str, Any]) -> GooglePlace:
         review_count=int(review_count) if review_count is not None else None,
         price_tier=PRICE_TIERS.get(raw.get("priceLevel", "")),
         open_now=(raw.get("currentOpeningHours") or {}).get("openNow"),
-        photo_ref=_photo_ref(photos),
+        photo_ref=photo_ref,
         type_label=(raw.get("primaryTypeDisplayName") or {}).get("text"),
         types=tuple(raw.get("types") or ()),
+        photo_author=author,
+        photo_author_url=author_url,
+        photo_maps_url=maps_url,
     )
 
 

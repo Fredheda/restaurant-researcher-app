@@ -30,6 +30,7 @@ def gplace(
         photo_ref=photo,
         type_label="Ramen restaurant",
         types=("ramen_restaurant", "restaurant"),
+        photo_author="Ann" if photo else None,
     )
 
 

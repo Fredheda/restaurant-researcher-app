@@ -184,7 +184,7 @@ class TimeoutCache:
 PLACE_COLUMNS = (
     "id, name, address, postcode, neighbourhood, lat, lng, rating, review_count,"
     " price_tier, open_now, photo_ref, type_label, types, hygiene_rating, fetched_at,"
-    " hygiene_checked_at"
+    " hygiene_checked_at, photo_author, photo_author_url, photo_maps_url"
 )
 
 
@@ -212,6 +212,9 @@ def row_to_place(row: Sequence[Any]) -> CachedPlace:
         photo_ref=row[11],
         type_label=row[12],
         types=tuple(json.loads(row[13] or "[]")),
+        photo_author=row[17],
+        photo_author_url=row[18],
+        photo_maps_url=row[19],
     )
     return CachedPlace(google, row[14], row[15].replace(tzinfo=UTC), _utc(row[16]))
 
@@ -316,6 +319,9 @@ class SqlPlaceCache:
             cached.hygiene_rating,
             cached.fetched_at.replace(tzinfo=None),
             _naive(cached.hygiene_checked_at),
+            p.photo_author,
+            p.photo_author_url,
+            p.photo_maps_url,
         )
         # HOLDLOCK makes the upsert safe for two identical searches
         # saving the same place at once.
@@ -327,7 +333,8 @@ class SqlPlaceCache:
             " neighbourhood = ?, lat = ?, lng = ?, rating = ?, review_count = ?,"
             " price_tier = ?, open_now = ?, photo_ref = ?, type_label = ?,"
             " types = ?, hygiene_rating = ?, fetched_at = ?,"
-            " hygiene_checked_at = ?"
+            " hygiene_checked_at = ?, photo_author = ?, photo_author_url = ?,"
+            " photo_maps_url = ?"
             f" WHEN NOT MATCHED THEN INSERT ({PLACE_COLUMNS})"
             f" VALUES ({', '.join('?' for _ in values)});",
             (p.id, *values[1:], *values),

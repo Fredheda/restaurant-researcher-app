@@ -299,7 +299,13 @@ class SearchService:
         self, cached: Sequence[CachedPlace], now: datetime
     ) -> list[dict[str, Any]]:
         photos = await asyncio.gather(
-            *(self._photo(c.place.photo_ref, now) for c in cached)
+            *(
+                self._photo(
+                    c.place.photo_ref if c.place.photo_author is not None else None,
+                    now,
+                )
+                for c in cached
+            )
         )
         return [_card(c, photo, now) for c, photo in zip(cached, photos)]
 
@@ -315,6 +321,7 @@ def _card(cached: CachedPlace, photo: str | None, now: datetime) -> dict[str, An
     p = cached.place
     card: dict[str, Any] = {
         "id": p.id,
+        "source": "google",
         "name": p.name,
         "type": p.type_label or "Restaurant",
         "neighbourhood": p.neighbourhood or "",
@@ -330,6 +337,11 @@ def _card(cached: CachedPlace, photo: str | None, now: datetime) -> dict[str, An
     }
     if photo:
         card["photo"] = photo
+        card["photoCredit"] = {
+            "author": p.photo_author,
+            "authorUrl": p.photo_author_url,
+            "mapsUrl": p.photo_maps_url,
+        }
     if cached.hygiene_checked_at is not None:
         card["hygieneRating"] = cached.hygiene_rating
     return card
