@@ -5,16 +5,17 @@ import Page from "./page";
 import { PLACES } from "./fixtures/places";
 
 describe("Page shell", () => {
-  it("shows the wordmark, the start badge and the two seeded cards", () => {
+  it("opens with a search prompt and no demo cards when nothing is saved", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ places: [] })));
     render(<Page />);
     const header = within(screen.getByRole("banner"));
     expect(header.getByText("Tonight")).toBeInTheDocument();
     expect(header.getByText("from Canary Wharf")).toBeInTheDocument();
-    expect(screen.getByTestId("card-sabor-mayfair")).toBeInTheDocument();
-    expect(screen.getByTestId("card-padella-shoreditch")).toBeInTheDocument();
+    expect(await screen.findByText(/search for a place above/i)).toBeInTheDocument();
+    expect(screen.queryAllByTestId(/^card-/)).toEqual([]);
   });
 
-  it("replaces the seeded board with the search results and keeps it on an error", async () => {
+  it("shows the search results and keeps them on an error", async () => {
     const found = { ...PLACES[2], id: "found-one", name: "Found One" };
     const answers = [
       Response.json({ id: "s1", query: "q", places: [found] }),
@@ -31,7 +32,6 @@ describe("Page shell", () => {
     render(<Page />);
     await userEvent.type(screen.getByLabelText("Search places"), "ramen{Enter}");
     expect(await screen.findByTestId("card-found-one")).toBeInTheDocument();
-    expect(screen.queryByTestId("card-sabor-mayfair")).toBeNull();
     await userEvent.type(screen.getByLabelText("Search places"), "x{Enter}");
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByTestId("card-found-one")).toBeInTheDocument();

@@ -15,11 +15,14 @@ const tabProps = {
 };
 
 describe("Board", () => {
-  it("shows an empty-state message with no places", () => {
-    render(
-      <Board {...tabProps} places={[]} selectedIds={[]} onToggleSelect={vi.fn()} onOpen={vi.fn()} onCompare={vi.fn()} />
-    );
-    expect(screen.getByText(/ask about a place/i)).toBeInTheDocument();
+  it("prompts for a search before one has run, and says so when it found nothing", () => {
+    const props = { ...tabProps, selectedIds: [], onToggleSelect: vi.fn(), onOpen: vi.fn(), onCompare: vi.fn() };
+    const { rerender } = render(<Board {...props} places={null} />);
+    expect(
+      screen.getByText("Search for a place above. Tap Save to keep it on Want to try."),
+    ).toBeInTheDocument();
+    rerender(<Board {...props} places={[]} />);
+    expect(screen.getByText("No places found. Try another search.")).toBeInTheDocument();
   });
 
   it("renders one card per place and no compare button with < 2 selected", () => {
