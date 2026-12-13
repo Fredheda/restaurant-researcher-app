@@ -5,7 +5,7 @@
 - **Tier:** non-trivial (schema, API and UI); the specialist approves spec and plans
 - **Status:** approved by the specialist (RR-79 comment 12447), conditional on the owner's answers to Q1 to Q3, which came back as recommended (2026-12-12)
 - **Date:** 2026-12-08
-- **Plans:** `../plans/2026-12-08-bookmarks-backend.md` (PR 1), `../plans/2026-12-08-bookmarks-frontend.md` (PR 2); PR 3 (refresh of stale saved places) is planned only after question Q1 is answered
+- **Plans:** `../plans/2026-12-08-bookmarks-backend.md` (PR 1), `../plans/2026-12-08-bookmarks-frontend.md` (PR 2); PR 3 (refresh of stale saved places) is planned only after question Q1 is answered. PR 3 became manual: [refresh by button](2026-12-13-saved-place-refresh.md) replaces the automatic refresh described below
 - **Schematics:** `../plans/diagrams/2026-12-08-bookmarks-backend.mmd`, `../plans/diagrams/2026-12-08-bookmarks-frontend.mmd`
 
 ## TL;DR

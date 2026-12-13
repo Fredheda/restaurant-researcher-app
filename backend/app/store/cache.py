@@ -61,6 +61,8 @@ class PlaceCache(Protocol):
         self, search: StoredSearch, places: Sequence[CachedPlace]
     ) -> None: ...
 
+    async def save_place(self, cached: CachedPlace) -> None: ...
+
 
 class InMemoryPlaceCache:
     def __init__(self) -> None:
@@ -89,6 +91,9 @@ class InMemoryPlaceCache:
         for cached in places:
             self.places[cached.place.id] = cached
         self.searches[search.id] = search
+
+    async def save_place(self, cached: CachedPlace) -> None:
+        self.places[cached.place.id] = cached
 
 
 class TimeoutCache:
@@ -169,6 +174,9 @@ class TimeoutCache:
 
     async def save(self, search: StoredSearch, places: Sequence[CachedPlace]) -> None:
         await self._inner.save(search, places)
+
+    async def save_place(self, cached: CachedPlace) -> None:
+        await self._inner.save_place(cached)
 
 
 # The SQL driver is synchronous, so every call runs in a thread.
@@ -288,46 +296,52 @@ class SqlPlaceCache:
 
         return await self._run(work)
 
+    def _upsert_place(self, cur: Any, cached: CachedPlace) -> None:
+        p = cached.place
+        values = (
+            p.id,
+            p.name,
+            p.address,
+            p.postcode,
+            p.neighbourhood,
+            p.lat,
+            p.lng,
+            p.rating,
+            p.review_count,
+            p.price_tier,
+            p.open_now,
+            p.photo_ref,
+            p.type_label,
+            json.dumps(list(p.types)),
+            cached.hygiene_rating,
+            cached.fetched_at.replace(tzinfo=None),
+            _naive(cached.hygiene_checked_at),
+        )
+        # HOLDLOCK makes the upsert safe for two identical searches
+        # saving the same place at once.
+        cur.execute(
+            f"MERGE {self._schema}.places WITH (HOLDLOCK) AS t"
+            " USING (SELECT ? AS id) AS s"
+            " ON t.id = s.id"
+            " WHEN MATCHED THEN UPDATE SET name = ?, address = ?, postcode = ?,"
+            " neighbourhood = ?, lat = ?, lng = ?, rating = ?, review_count = ?,"
+            " price_tier = ?, open_now = ?, photo_ref = ?, type_label = ?,"
+            " types = ?, hygiene_rating = ?, fetched_at = ?,"
+            " hygiene_checked_at = ?"
+            f" WHEN NOT MATCHED THEN INSERT ({PLACE_COLUMNS})"
+            f" VALUES ({', '.join('?' for _ in values)});",
+            (p.id, *values[1:], *values),
+        )
+
+    async def save_place(self, cached: CachedPlace) -> None:
+        await self._run(lambda cur: self._upsert_place(cur, cached))
+
     async def save(self, search: StoredSearch, places: Sequence[CachedPlace]) -> None:
         def work(cur: Any) -> None:
             # Upserting in id order keeps two overlapping saves from taking
             # their row locks in opposite orders (a deadlock).
             for cached in sorted(places, key=lambda c: c.place.id):
-                p = cached.place
-                values = (
-                    p.id,
-                    p.name,
-                    p.address,
-                    p.postcode,
-                    p.neighbourhood,
-                    p.lat,
-                    p.lng,
-                    p.rating,
-                    p.review_count,
-                    p.price_tier,
-                    p.open_now,
-                    p.photo_ref,
-                    p.type_label,
-                    json.dumps(list(p.types)),
-                    cached.hygiene_rating,
-                    cached.fetched_at.replace(tzinfo=None),
-                    _naive(cached.hygiene_checked_at),
-                )
-                # HOLDLOCK makes the upsert safe for two identical searches
-                # saving the same place at once.
-                cur.execute(
-                    f"MERGE {self._schema}.places WITH (HOLDLOCK) AS t"
-                    " USING (SELECT ? AS id) AS s"
-                    " ON t.id = s.id"
-                    " WHEN MATCHED THEN UPDATE SET name = ?, address = ?, postcode = ?,"
-                    " neighbourhood = ?, lat = ?, lng = ?, rating = ?, review_count = ?,"
-                    " price_tier = ?, open_now = ?, photo_ref = ?, type_label = ?,"
-                    " types = ?, hygiene_rating = ?, fetched_at = ?,"
-                    " hygiene_checked_at = ?"
-                    f" WHEN NOT MATCHED THEN INSERT ({PLACE_COLUMNS})"
-                    f" VALUES ({', '.join('?' for _ in values)});",
-                    (p.id, *values[1:], *values),
-                )
+                self._upsert_place(cur, cached)
             cur.execute(
                 f"INSERT INTO {self._schema}.searches"
                 " (id, user_id, query, origin, search_key,"

@@ -24,6 +24,8 @@ export type PlaceResult = {
   whyThis?: string;
   /** True while the deep research for this place is still running. */
   enriching?: boolean;
+  /** When the Google fields were fetched (ISO time); absent on fixtures. */
+  updatedAt?: string;
 
   overview: {
     /** Google rating and review count; null when Google has none. */

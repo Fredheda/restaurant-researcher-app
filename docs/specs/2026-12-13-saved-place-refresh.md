@@ -3,7 +3,7 @@
 - **Ticket:** RR-79 (PR 3 of [bookmarks](2026-12-08-bookmarks.md); replaces its automatic 30-day refresh, Q1 A)
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (paid API call, new endpoint); the specialist approves spec and plan
-- **Status:** draft
+- **Status:** done (PR #109)
 - **Date:** 2026-12-13
 - **Plan:** `../plans/2026-12-13-saved-place-refresh.md`
 

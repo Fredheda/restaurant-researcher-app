@@ -17,6 +17,18 @@ export async function setBookmark(placeId: string, saved: boolean): Promise<void
   if (!response.ok) throw new Error(`bookmark failed: ${response.status}`);
 }
 
+export async function refreshBookmark(placeId: string): Promise<PlaceResult> {
+  const response = await fetch("/api/bookmarks/refresh", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ placeId }),
+  });
+  if (!response.ok) throw new Error(`refresh failed: ${response.status}`);
+  const body = (await response.json()) as { place?: PlaceResult };
+  if (!body.place) throw new Error("refresh failed: bad body");
+  return body.place;
+}
+
 export type Tap = { place: PlaceResult; save: boolean };
 
 export function mergeTaps(found: PlaceResult[], taps: Tap[]): PlaceResult[] {

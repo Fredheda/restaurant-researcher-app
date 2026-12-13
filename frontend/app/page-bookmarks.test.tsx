@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
@@ -65,6 +65,11 @@ describe("Page bookmarks", () => {
     });
     render(<Page />);
     await searchFor("ramen");
+    await userEvent.click(
+      within(await screen.findByTestId("card-found-one")).getAllByRole("button")[0],
+    );
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     const button = await screen.findByRole("button", { name: "Save Found One to Want to try" });
     await userEvent.click(button);
     expect(await screen.findByRole("tab", { name: "Want to try (1)" })).toBeInTheDocument();
@@ -224,5 +229,68 @@ describe("Page bookmarks", () => {
     render(<Page />);
     expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
     expect(screen.queryByText(/search for a place above/i)).toBeNull();
+  });
+
+  const older = { ...kept, whyThis: "Near the river.", updatedAt: "2026-01-05T12:00:00+00:00" };
+  const fresh = {
+    ...kept,
+    whyThis: undefined,
+    updatedAt: "2026-12-13T12:00:00+00:00",
+    overview: { ...kept.overview, address: "2 New Street" },
+  };
+
+  async function openCard(id: string) {
+    await userEvent.click(within(await screen.findByTestId(`card-${id}`)).getAllByRole("button")[0]);
+    return within(screen.getByTestId("detail-overlay"));
+  }
+
+  it("refreshes a saved place in the open view and on the list", async () => {
+    stubApi((url) =>
+      url === "/api/bookmarks/refresh" ? Response.json({ place: fresh }) : Response.json({ places: [older] }),
+    );
+    render(<Page />);
+    const overlay = await openCard("kept-one");
+    expect(overlay.getByText("Updated 5 Jan 2026")).toBeInTheDocument();
+    await userEvent.click(overlay.getByRole("button", { name: "Refresh" }));
+    expect(await overlay.findByText("Updated 13 Dec 2026")).toBeInTheDocument();
+    expect(overlay.getByText("2 New Street")).toBeInTheDocument();
+    expect(screen.getAllByText("Near the river.").length).toBeGreaterThan(0);
+    await userEvent.click(overlay.getByRole("button", { name: "Close" }));
+    expect((await openCard("kept-one")).getByText("2 New Street")).toBeInTheDocument();
+  });
+
+  it("allows no second call by closing and reopening, and still reports the failure", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const fetchMock = stubApi((url) =>
+      url === "/api/bookmarks/refresh"
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : Response.json({ places: [older] }),
+    );
+    render(<Page />);
+    const first = await openCard("kept-one");
+    await userEvent.click(first.getByRole("button", { name: "Refresh" }));
+    await userEvent.click(first.getByRole("button", { name: "Close" }));
+    const again = await openCard("kept-one");
+    expect(again.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    expect(bodies(fetchMock, "POST")).toHaveLength(1);
+    await act(async () => answer(Response.json({}, { status: 503 })));
+    expect(again.getByRole("alert")).toHaveTextContent("Could not refresh Kept One. Try again.");
+    expect(again.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("does not bring back a place removed while it was refreshing", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    stubApi((url, init) => {
+      if (url === "/api/bookmarks/refresh") return new Promise<Response>((resolve) => (answer = resolve));
+      if (init?.method === "POST") return Response.json({ placeId: "kept-one", saved: false });
+      return Response.json({ places: [older] });
+    });
+    render(<Page />);
+    const overlay = await openCard("kept-one");
+    await userEvent.click(overlay.getByRole("button", { name: "Refresh" }));
+    await userEvent.click(overlay.getByRole("button", { name: "Save Kept One to Want to try" }));
+    await act(async () => answer(Response.json({ place: fresh })));
+    expect(screen.getByRole("tab", { name: "Want to try (0)" })).toBeInTheDocument();
+    expect(screen.queryByTestId("card-kept-one")).toBeNull();
   });
 });

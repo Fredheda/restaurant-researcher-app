@@ -189,3 +189,12 @@ async def test_timeout_cache_passes_results_through() -> None:
     await cache.save(search("s1"), [place("p1")])
     assert list(await cache.get_places(["p1"])) == ["p1"]
     assert await cache.get_search_by_id("s1", "u1") is not None
+
+
+async def test_timeout_cache_stores_one_place() -> None:
+    inner = InMemoryPlaceCache()
+    cache = TimeoutCache(inner, read_timeout_s=1, lookup_timeout_s=1)
+
+    await cache.save_place(place("p1"))
+
+    assert list(inner.places) == ["p1"]

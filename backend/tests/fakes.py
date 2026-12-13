@@ -40,6 +40,8 @@ class FakePlaces:
         self.photo_calls: list[str] = []
         self.fail = False
         self.delay = 0.0
+        self.details: GooglePlace | None = None
+        self.details_calls: list[str] = []
 
     async def search_text(self, query: str, origin: LatLng | None):
         self.search_calls.append((query, origin))
@@ -48,6 +50,12 @@ class FakePlaces:
         if self.fail:
             raise PlacesError("text search returned HTTP 500")
         return [replace(p) for p in self.places]
+
+    async def place_details(self, place_id: str) -> GooglePlace:
+        self.details_calls.append(place_id)
+        if self.fail or self.details is None:
+            raise PlacesError("place details returned HTTP 500")
+        return replace(self.details)
 
     async def photo_url(self, photo_ref: str, max_width: int = 800) -> str | None:
         self.photo_calls.append(photo_ref)

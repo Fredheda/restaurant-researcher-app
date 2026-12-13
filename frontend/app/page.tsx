@@ -3,12 +3,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlaceResult } from "./types";
 import { Board, type BoardTab, type SavedStatus } from "./board";
-import { applyToggle, fetchBookmarks, mergeTaps, setBookmark, type Tap } from "./bookmarks";
+import {
+  applyToggle,
+  fetchBookmarks,
+  mergeTaps,
+  refreshBookmark,
+  setBookmark,
+  type Tap,
+} from "./bookmarks";
 import { ChatPanel } from "./chat-panel";
 import { DetailOverlay } from "./detail-overlay";
 import { ComparePanel } from "./compare-panel";
 import { RatingSheet } from "./rating-sheet";
 import { SearchBar } from "./search-bar";
+import type { RefreshState } from "./saved-refresh";
 import { visitDraftFor } from "./fixtures/visit-drafts";
 
 export default function Page() {
@@ -22,6 +30,8 @@ export default function Page() {
   const [saved, setSaved] = useState<PlaceResult[]>([]);
   const [pickedTab, setPickedTab] = useState<BoardTab | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  // Held here so that closing the detail view cannot start a second paid call.
+  const [refreshes, setRefreshes] = useState<Record<string, RefreshState>>({});
 
   const [savedStatus, setSavedStatus] = useState<SavedStatus>("loading");
   const tab = pickedTab ?? (savedStatus === "loaded" && saved.length === 0 ? "results" : "saved");
@@ -72,6 +82,24 @@ export default function Page() {
       setSaveFailed(true);
     } finally {
       pending.current.delete(place.id);
+    }
+  }
+
+  async function refreshSaved(place: PlaceResult) {
+    const mark = (state: RefreshState) => setRefreshes((prev) => ({ ...prev, [place.id]: state }));
+    mark("refreshing");
+    try {
+      const fresh = await refreshBookmark(place.id);
+      // Keep what the api never sends; drop what it omits on purpose (no photo, badge hidden).
+      const swap = (list: PlaceResult[]) =>
+        list.map((p) =>
+          p.id === fresh.id ? { ...p, photo: undefined, hygieneRating: undefined, ...fresh } : p,
+        );
+      setSaved(swap);
+      setResults((prev) => prev && swap(prev));
+      mark("idle");
+    } catch {
+      mark("failed");
     }
   }
 
@@ -145,6 +173,8 @@ export default function Page() {
           onClose={() => setOpenId(null)}
           saved={saved.some((s) => s.id === openPlace.id)}
           onToggleSave={toggleSave}
+          refreshState={refreshes[openPlace.id]}
+          onRefresh={refreshSaved}
           onRate={() =>
             setRating({ placeId: openPlace.id, today: new Date().toISOString().slice(0, 10) })
           }

@@ -25,6 +25,7 @@ export const compareButton = (page: Page) =>
   page.getByRole("button", { name: /^Compare \d+ selected$/ });
 export const saveButton = (page: Page, placeName: string) =>
   page.getByRole("button", { name: `Save ${placeName} to Want to try` });
+export const refreshButton = (page: Page) => page.getByRole("button", { name: "Refresh", exact: true });
 export const savedTab = (page: Page, count: number) =>
   page.getByRole("tab", { name: `Want to try (${count})` });
 export const anySavedTab = (page: Page) => page.getByRole("tab", { name: /^Want to try/ });

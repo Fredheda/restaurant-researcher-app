@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { anySavedTab, card, saveButton, savedTab, searchInput } from "./selectors";
+import {
+  anySavedTab,
+  card,
+  cardOpenButton,
+  detailOverlay,
+  refreshButton,
+  saveButton,
+  savedTab,
+  searchInput,
+} from "./selectors";
 
 // Tests run in parallel against one fake api that keeps each user's saved list,
 // so the test that saves has a user of its own.
@@ -26,6 +35,23 @@ test.describe("saving", () => {
     await saveButton(page, "Ramen One").click();
     await expect(savedTab(page, 0)).toBeVisible();
     await expect(card(page, "ramen-one")).toHaveCount(0);
+  });
+});
+
+test.describe("refreshing", () => {
+  test.use({ extraHTTPHeaders: { "x-ms-client-principal-id": "e2e-refresh" } });
+
+  test.afterEach(async ({ page }) => {
+    await page.request.post("/api/bookmarks", { data: { placeId: "ramen-two", saved: false } });
+  });
+
+  test("Refresh on a saved place shows the new date", async ({ page }) => {
+    await page.request.post("/api/bookmarks", { data: { placeId: "ramen-two", saved: true } });
+    await page.goto("/");
+    await cardOpenButton(page, "ramen-two").click();
+    await expect(detailOverlay(page)).toContainText("Updated 5 Jan 2026");
+    await refreshButton(page).click();
+    await expect(detailOverlay(page)).toContainText("Updated 13 Dec 2026");
   });
 });
 
