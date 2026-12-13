@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlaceResult } from "./types";
 import { Board, type BoardTab, type SavedStatus } from "./board";
-import { applyToggle, fetchBookmarks, mergeTaps, setBookmark, type Tap } from "./bookmarks";
+import {
+  applyToggle,
+  fetchBookmarks,
+  mergeTaps,
+  refreshBookmark,
+  setBookmark,
+  type Tap,
+} from "./bookmarks";
 import { ChatPanel } from "./chat-panel";
 import { DetailOverlay } from "./detail-overlay";
 import { ComparePanel } from "./compare-panel";
@@ -73,6 +80,17 @@ export default function Page() {
     } finally {
       pending.current.delete(place.id);
     }
+  }
+
+  async function refreshSaved(place: PlaceResult) {
+    const fresh = await refreshBookmark(place.id);
+    // Keep what the api never sends; drop what it omits on purpose (no photo, badge hidden).
+    const swap = (list: PlaceResult[]) =>
+      list.map((p) =>
+        p.id === fresh.id ? { ...p, photo: undefined, hygieneRating: undefined, ...fresh } : p,
+      );
+    setSaved(swap);
+    setResults((prev) => prev && swap(prev));
   }
 
   function addPlace(place: PlaceResult) {
@@ -145,6 +163,7 @@ export default function Page() {
           onClose={() => setOpenId(null)}
           saved={saved.some((s) => s.id === openPlace.id)}
           onToggleSave={toggleSave}
+          onRefresh={refreshSaved}
           onRate={() =>
             setRating({ placeId: openPlace.id, today: new Date().toISOString().slice(0, 10) })
           }

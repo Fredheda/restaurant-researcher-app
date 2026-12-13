@@ -1,8 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyToggle, fetchBookmarks, mergeTaps, setBookmark } from "./bookmarks";
+import { applyToggle, fetchBookmarks, mergeTaps, refreshBookmark, setBookmark } from "./bookmarks";
 import { PLACES } from "./fixtures/places";
 
 const [a, b, c] = PLACES;
+
+describe("refreshBookmark", () => {
+  it("posts the place id and returns the fresh card", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ place: a }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await refreshBookmark("p1")).toEqual(a);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/bookmarks/refresh");
+    expect(init.method).toBe("POST");
+    expect(init.headers["content-type"]).toBe("application/json");
+    expect(JSON.parse(init.body)).toEqual({ placeId: "p1" });
+  });
+
+  it("rejects on an error status and on a body without a place", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 503 })));
+    await expect(refreshBookmark("p1")).rejects.toThrow("503");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
+    await expect(refreshBookmark("p1")).rejects.toThrow("bad body");
+  });
+});
 
 afterEach(() => vi.unstubAllGlobals());
 

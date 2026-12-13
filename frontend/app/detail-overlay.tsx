@@ -2,6 +2,7 @@ import type { PlaceResult } from "./types";
 import { SaveButton } from "./card";
 import { HygieneBadge } from "./hygiene-badge";
 import { RouteMap } from "./route-map";
+import { SavedRefresh } from "./saved-refresh";
 
 export function DetailOverlay({
   place,
@@ -9,12 +10,14 @@ export function DetailOverlay({
   onRate,
   saved = false,
   onToggleSave,
+  onRefresh,
 }: {
   place: PlaceResult;
   onClose: () => void;
   onRate: () => void;
   saved?: boolean;
   onToggleSave?: (place: PlaceResult) => void;
+  onRefresh?: (place: PlaceResult) => Promise<void>;
 }) {
   return (
     <div
@@ -76,6 +79,9 @@ export function DetailOverlay({
                   </li>
                 ))}
               </ul>
+            )}
+            {saved && onRefresh && (
+              <SavedRefresh key={place.id} place={place} onRefresh={onRefresh} />
             )}
           </section>
 
