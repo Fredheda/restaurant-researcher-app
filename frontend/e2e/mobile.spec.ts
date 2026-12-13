@@ -35,10 +35,6 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   await page.goto("/");
   expect(await pageScrollsSideways(page)).toBe(false);
 
-  // One column: a seeded card spans (nearly) the whole viewport width.
-  const seeded = (await card(page, "sabor-mayfair").boundingBox())!;
-  expect(seeded.width).toBeGreaterThan(WIDTH - 40);
-
   // The chat is a bottom sheet: unreachable until opened.
   await expect(chatInput(page)).toBeHidden();
   await openChatButton(page).click();
@@ -53,13 +49,16 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   expect(chatBox.x).toBeGreaterThanOrEqual(0);
   expect(chatBox.x + chatBox.width).toBeLessThanOrEqual(WIDTH);
   expect(chatBox.height).toBeLessThanOrEqual(HEIGHT * 0.66);
-  await chatInput(page).fill("Fogo de Chão");
-  await chatInput(page).press("Enter");
-  await expect(chatMessages(page)).toContainText("Added Fogo de Chão to the board.", {
-    timeout: 3000,
-  });
+  for (const name of ["Fogo de Chão", "Sabor"]) {
+    await chatInput(page).fill(name);
+    await chatInput(page).press("Enter");
+    await expect(chatMessages(page)).toContainText(`Added ${name} to the board.`, {
+      timeout: 3000,
+    });
+  }
   await closeChatButton(page).click();
   await expect(chatInput(page)).toBeHidden();
+  expect((await card(page, FOGO).boundingBox())!.width).toBeGreaterThan(WIDTH - 40);
 
   // Overlay and its route map fit inside the phone viewport.
   await cardOpenButton(page, FOGO).click();

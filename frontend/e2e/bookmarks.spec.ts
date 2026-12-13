@@ -19,8 +19,7 @@ test.describe("saving", () => {
     await expect(savedTab(page, 1)).toBeVisible();
 
     await page.reload();
-    await expect(savedTab(page, 1)).toBeVisible();
-    await savedTab(page, 1).click();
+    await expect(savedTab(page, 1)).toHaveAttribute("aria-selected", "true");
     await expect(card(page, "ramen-one")).toBeVisible();
     await expect(card(page, "ramen-two")).toHaveCount(0);
 
