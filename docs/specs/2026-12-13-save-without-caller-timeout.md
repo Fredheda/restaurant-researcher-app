@@ -3,7 +3,7 @@
 - **Ticket:** RR-81
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small (coordinator review; the owner decides the direction, item 706)
-- **Status:** draft, waiting for the owner's answer on the direction
+- **Status:** approved (owner chose direction A, item 706)
 - **Date:** 2026-12-13
 - **Plan:** `../plans/2026-12-13-save-without-caller-timeout.md`
 - **Schematic:** `../plans/diagrams/2026-12-13-save-without-caller-timeout.mmd`
@@ -13,6 +13,7 @@
 - Today the first search after the database paused logs `cache save failed: TimeoutError`, although the save is not lost: it lands about a minute later.
 - Cause: `TimeoutCache.save` cancels the caller's wait after 20 s, but the write runs in a worker thread that keeps retrying the connect and then commits. Nobody learns the real outcome.
 - Direction A (recommended): a background save gets no caller limit; only a caller that waits for the save (the agent) keeps a 20 s limit, and its log says the save may still land. `drain()` then waits for the real write, so a Save tapped right after a post-pause search no longer answers 404.
+- Shortening the resume wait itself (waking the database when the site opens) is separate work, RR-83.
 - Cost: none. Behaviour the owner may notice: in that rare window a Save waits for the database to resume (the web proxy gives up after 60 s, then the page shows the existing alert and rolls back).
 
 ## Diagnosis (2026-12-13, evidence on the ticket)
