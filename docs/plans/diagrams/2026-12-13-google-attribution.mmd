@@ -1,0 +1,31 @@
+flowchart TB
+    subgraph browser [Browser]
+        C[Card] --> G[Google attribution line]
+        D[Detail view] --> G
+        P[Compare] --> G
+    end
+    subgraph backend [API app]
+        S[SearchService cards]
+        Q[Places client]
+    end
+    subgraph data [Data]
+        T[(rr.places)]
+    end
+    subgraph external [External]
+        M[Google Places]
+    end
+    browser --> S
+    Q --> M
+    Q --> S
+    S --> T
+    classDef new fill:#d9f2d9,stroke:#2d5a2a
+    classDef changed fill:#ffe8b3,stroke:#8a6d00
+    classDef same fill:#eeeeee,stroke:#888888
+    class G new
+    class C,D,P,S,Q,T changed
+    class M same
+    subgraph legend [Legend]
+        L1[new]:::new
+        L2[changed]:::changed
+        L3[unchanged]:::same
+    end
