@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** small
 - **Spec:** `docs/specs/2026-12-13-save-without-caller-timeout.md`
-- **Status:** approved (owner chose direction A, item 706)
+- **Status:** done (PR #102)
 - **Date:** 2026-12-13
 - **Schematic:** `diagrams/2026-12-13-save-without-caller-timeout.mmd`
 
