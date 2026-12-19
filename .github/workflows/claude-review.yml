@@ -104,7 +104,7 @@ jobs:
             explicitly. Do not invent findings.
 
             **PR size check (every PR).** Count the changed files and lines
-            the way the "Pull requests" rule in AGENTS.md defines them
+            the way the "PR size" rule in AGENTS.md defines them
             (`gh pr view --json files` gives per-file counts). If that is more
             than its limits, or the PR
             mixes more than one concern, report it as a finding and suggest
