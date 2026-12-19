@@ -30,6 +30,8 @@ export type PlaceResult = {
   source?: "google";
   /** Who took `photo`; `author` is "" when Google names nobody. */
   photoCredit?: { author: string; authorUrl: string | null; mapsUrl: string | null };
+  /** The photo lookup failed, so a missing `photo` does not mean there is none. */
+  photoUnavailable?: true;
 
   overview: {
     /** Google rating and review count; null when Google has none. */

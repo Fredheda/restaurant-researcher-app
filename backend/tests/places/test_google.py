@@ -213,14 +213,36 @@ async def test_photo_url_returns_photo_uri() -> None:
 @pytest.mark.parametrize(
     "response",
     [
-        httpx.Response(500),
         httpx.Response(200, json={}),
         httpx.Response(200, json={"photoUri": "http://insecure.example/p"}),
     ],
 )
-async def test_photo_url_returns_none_on_error(response: httpx.Response) -> None:
+async def test_photo_url_is_none_without_a_usable_link(
+    response: httpx.Response,
+) -> None:
     client = _client(lambda r: response)
     assert await client.photo_url("places/x/photos/y") is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        (httpx.Response(429, text="quota detail"), "photo returned HTTP 429"),
+        (httpx.Response(200, text="not json"), "photo returned a bad body"),
+        (httpx.ConnectError("upstream detail"), "photo failed: ConnectError"),
+    ],
+)
+async def test_a_failed_photo_lookup_raises(
+    answer: httpx.Response | httpx.ConnectError, message: str
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, httpx.ConnectError):
+            raise answer
+        return answer
+
+    with pytest.raises(PlacesError) as caught:
+        await _client(handler).photo_url("places/x/photos/y")
+    assert str(caught.value) == message
 
 
 async def test_photo_url_rejects_foreign_ref() -> None:

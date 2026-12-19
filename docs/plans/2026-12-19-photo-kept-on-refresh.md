@@ -79,7 +79,7 @@ The code below passed all backend and frontend unit tests, ruff, pyright, `tsc` 
 - Modify: `backend/app/places/google.py`, `backend/app/places/service.py`, `docs/development.md`
 - Test: `backend/tests/fakes.py`, `backend/tests/places/test_google.py`, `backend/tests/places/test_service.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `backend/tests/fakes.py`, `FakePlaces.__init__`, after `self.fail = False`:
 
@@ -163,12 +163,12 @@ async def test_a_refused_photo_is_logged_marked_and_retried_after_five_minutes(
     assert "photoUnavailable" not in card
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd backend && poetry run pytest -q`
 Expected: 4 failed (the three cases of `test_a_failed_photo_lookup_raises`, and the service test with `KeyError: 'photoUnavailable'`), 239 passed.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `backend/app/places/google.py`, `HttpGooglePlacesClient.photo_url` becomes:
 
@@ -267,12 +267,12 @@ and its photo block:
  A card whose photo lookup failed carries `"photoUnavailable": true` instead of `photo`, so a refresh keeps the photo already shown; the api logs `photo lookup failed: <reason>` (for a refusal, the HTTP status) and asks Google for that photo again after 5 minutes.
 ```
 
-- [ ] **Step 4: Run all backend checks**
+- [x] **Step 4: Run all backend checks**
 
 Run: `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright`
 Expected: 243 passed, then no findings.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend docs/development.md
@@ -285,7 +285,7 @@ git commit -m "RR-92: tell a failed photo lookup from a missing photo"
 - Modify: `frontend/app/types.ts`, `frontend/app/page.tsx`
 - Test: `frontend/app/page-bookmarks.test.tsx`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `frontend/app/page-bookmarks.test.tsx`, after "refreshes a saved place in the open view and on the list" (which already proves that a place without a photo clears it):
 
@@ -306,12 +306,12 @@ In `frontend/app/page-bookmarks.test.tsx`, after "refreshes a saved place in the
   });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd frontend && npm test -- app/page-bookmarks.test.tsx`
 Expected: 1 failed ("Unable to find an element with the text: /Ann Author/"), 16 passed.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `frontend/app/types.ts`, after `photoCredit`:
 
@@ -332,12 +332,12 @@ and in `swap`:
             ? { ...p, ...noPhoto, hygieneRating: undefined, ...fresh }
 ```
 
-- [ ] **Step 4: Run the frontend checks**
+- [x] **Step 4: Run the frontend checks**
 
 Run: `cd frontend && npm test && npm run lint && npx tsc --noEmit`
 Expected: 251 passed, no lint or type errors.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend
@@ -346,9 +346,9 @@ git commit -m "RR-92: refresh keeps the photo when its lookup failed"
 
 ### Task 3: Finish
 
-- [ ] **Step 1:** Set the spec to `Status: done (PR #<n>)`, tick this plan, commit.
-- [ ] **Step 2:** Run `auditing-branch-changes`, then `./scripts/ci-local.sh`, which includes the browser tests.
-- [ ] **Step 3:** Open a draft PR. Its description has the line `Comments: frontend/app/types.ts: why a missing photo can be ambiguous`.
+- [x] **Step 1:** Set the spec to `Status: done (PR #<n>)`, tick this plan, commit.
+- [x] **Step 2:** Run `auditing-branch-changes`, then `./scripts/ci-local.sh`, which includes the browser tests.
+- [x] **Step 3:** Open a draft PR. Its description has the line `Comments: frontend/app/types.ts: why a missing photo can be ambiguous`.
 
 ## Owner gates
 

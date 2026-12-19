@@ -40,6 +40,7 @@ class FakePlaces:
         self.search_calls: list[tuple[str, LatLng | None]] = []
         self.photo_calls: list[str] = []
         self.fail = False
+        self.photo_fail = False
         self.delay = 0.0
         self.details: GooglePlace | None = None
         self.details_calls: list[str] = []
@@ -60,6 +61,8 @@ class FakePlaces:
 
     async def photo_url(self, photo_ref: str, max_width: int = 800) -> str | None:
         self.photo_calls.append(photo_ref)
+        if self.photo_fail:
+            raise PlacesError("photo returned HTTP 429")
         return f"https://photos.example/{photo_ref.rsplit('/', 1)[-1]}"
 
 

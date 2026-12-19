@@ -191,8 +191,8 @@ class HttpGooglePlacesClient:
             raise PlacesError("place details returned a bad body") from None
 
     async def photo_url(self, photo_ref: str, max_width: int = 800) -> str | None:
-        """A short-lived https link to the photo, or None. Never raises:
-        a card without a photo still renders."""
+        """A short-lived https link to the photo, or None when it has no
+        usable link. Raises PlacesError when the lookup itself fails."""
         if not _PHOTO_REF.match(photo_ref):
             return None
         try:
@@ -201,11 +201,14 @@ class HttpGooglePlacesClient:
                 params={"maxWidthPx": max_width, "skipHttpRedirect": "true"},
                 headers={"X-Goog-Api-Key": self._key},
             )
-            if response.status_code != 200:
-                return None
+        except httpx.HTTPError as error:
+            raise PlacesError(f"photo failed: {type(error).__name__}") from None
+        if response.status_code != 200:
+            raise PlacesError(f"photo returned HTTP {response.status_code}")
+        try:
             uri = response.json().get("photoUri")
-        except (httpx.HTTPError, ValueError):
-            return None
+        except (ValueError, AttributeError):
+            raise PlacesError("photo returned a bad body") from None
         if isinstance(uri, str) and uri.startswith("https://"):
             return uri
         return None
