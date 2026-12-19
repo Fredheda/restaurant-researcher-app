@@ -47,7 +47,7 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
         run: |
           sha="$(echo "${INPUT_SHA:-$GITHUB_SHA}" | tr -d '[:space:]')"
-          if ! echo "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+          if ! grep -Eq '^[0-9a-f]{40}$' <<<"$sha"; then
             echo "::error::'$sha' is not a full 40-character commit SHA."
             exit 1
           fi
