@@ -1,0 +1,33 @@
+flowchart TB
+    subgraph browser [Browser]
+        P[Page: refreshSaved keeps the photo on photoUnavailable]
+    end
+    subgraph web [Web app]
+        X[api proxy]
+    end
+    subgraph backend [Backend]
+        R[POST /api/bookmarks/refresh]
+        S[SearchService: photo result, 1 h or 5 min]
+        G[Places client: photo_url raises on failure]
+    end
+    subgraph external [External]
+        M[Google photo media]
+    end
+    P --> X
+    X --> R
+    R --> S
+    S --> G
+    G --> M
+    S -->|photoUnavailable| P
+    classDef new fill:#c8f0c8,stroke:#2e7d32
+    classDef changed fill:#ffe8b3,stroke:#8a6d00
+    classDef same fill:#eeeeee,stroke:#888888
+    class P,S,G changed
+    class X,R,M same
+    linkStyle 0,1,2,3,4 stroke:#888888
+    linkStyle 5 stroke:#2e7d32
+    subgraph legend [Legend]
+        L1[new]:::new
+        L2[changed]:::changed
+        L3[unchanged]:::same
+    end
