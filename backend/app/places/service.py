@@ -37,6 +37,7 @@ SEARCH_MAX_AGE = timedelta(hours=24)
 PLACE_MAX_AGE = timedelta(days=30)
 OPEN_STATUS_MAX_AGE = timedelta(hours=1)
 PHOTO_TTL = timedelta(hours=1)
+PHOTO_RETRY = timedelta(minutes=5)
 MIN_REVIEWS = 10
 MIN_RESULTS = 5
 LOOKUP_TIMEOUT_S = 1.0
@@ -67,6 +68,13 @@ class Search:
 
     def to_json(self) -> dict[str, Any]:
         return {"id": self.id, "query": self.query, "places": self.places}
+
+
+@dataclass(frozen=True)
+class _Photo:
+    url: str | None
+    failed: bool
+    until: datetime
 
 
 def _normalise(text: str | None) -> str:
@@ -119,7 +127,7 @@ class SearchService:
         self._cache = cache
         self._clock = clock
         self._new_id = new_id
-        self._photos: dict[str, tuple[str | None, datetime]] = {}
+        self._photos: dict[str, _Photo] = {}
         # Recent searches of this process, so a search can be read back
         # before its background save has reached the database.
         self._recent: OrderedDict[str, tuple[StoredSearch, list[CachedPlace]]] = (
@@ -292,19 +300,21 @@ class SearchService:
         while len(self._recent) > RECENT_SEARCHES:
             self._recent.popitem(last=False)
 
-    async def _photo(self, ref: str | None, now: datetime) -> str | None:
+    async def _photo(self, ref: str | None, now: datetime) -> _Photo:
         if not ref:
-            return None
+            return _Photo(None, failed=False, until=now)
         hit = self._photos.get(ref)
-        if hit is not None and now - hit[1] < PHOTO_TTL:
-            return hit[0]
+        if hit is not None and now < hit.until:
+            return hit
         try:
             url = await asyncio.wait_for(self._places.photo_url(ref), LOOKUP_TIMEOUT_S)
+            photo = _Photo(url, failed=False, until=now + PHOTO_TTL)
         except Exception as error:  # noqa: BLE001 - a card renders without a photo
-            logger.warning("photo lookup failed: %s", type(error).__name__)
-            url = None
-        self._photos[ref] = (url, now)
-        return url
+            reason = error if isinstance(error, PlacesError) else type(error).__name__
+            logger.warning("photo lookup failed: %s", reason)
+            photo = _Photo(None, failed=True, until=now + PHOTO_RETRY)
+        self._photos[ref] = photo
+        return photo
 
     async def _cards(
         self, cached: Sequence[CachedPlace], now: datetime
@@ -328,7 +338,7 @@ def _open_status(cached: CachedPlace, now: datetime) -> str:
     return "Open now" if open_now else "Closed now"
 
 
-def _card(cached: CachedPlace, photo: str | None, now: datetime) -> dict[str, Any]:
+def _card(cached: CachedPlace, photo: _Photo, now: datetime) -> dict[str, Any]:
     p = cached.place
     card: dict[str, Any] = {
         "id": p.id,
@@ -346,13 +356,15 @@ def _card(cached: CachedPlace, photo: str | None, now: datetime) -> dict[str, An
             "reviewQuotes": [],
         },
     }
-    if photo:
-        card["photo"] = photo
+    if photo.url:
+        card["photo"] = photo.url
         card["photoCredit"] = {
             "author": p.photo_author,
             "authorUrl": p.photo_author_url,
             "mapsUrl": p.photo_maps_url,
         }
+    elif photo.failed:
+        card["photoUnavailable"] = True
     if cached.hygiene_checked_at is not None:
         card["hygieneRating"] = cached.hygiene_rating
     return card

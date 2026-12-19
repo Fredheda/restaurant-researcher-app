@@ -269,7 +269,7 @@ async def test_minimal_place_renders_with_nulls() -> None:
     assert card["overview"]["rating"] is None
     assert card["overview"]["reviewCount"] is None
     assert card["overview"]["openStatus"] == ""
-    assert "photo" not in card
+    assert "photo" not in card and "photoUnavailable" not in card
     assert card["priceTier"] == "££"
 
 
@@ -331,6 +331,25 @@ async def test_photo_links_are_cached_for_an_hour() -> None:
     clock.now = T0 + timedelta(minutes=61)
     await service.search("ramen", None, "alice")
     assert len(places.photo_calls) == 2
+
+
+async def test_a_refused_photo_is_logged_marked_and_retried_after_five_minutes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    places = FakePlaces([gplace("p1", photo="places/p1/photos/a")])
+    places.photo_fail = True
+    service, _, _, _, clock = make(places)
+    [card] = (await service.search("ramen", None, "alice")).places
+    assert card["photoUnavailable"] is True and "photo" not in card
+    assert "photo lookup failed: photo returned HTTP 429" in caplog.messages
+    places.photo_fail = False
+    clock.now = T0 + timedelta(minutes=4)
+    await service.search("ramen", None, "alice")
+    assert len(places.photo_calls) == 1
+    clock.now = T0 + timedelta(minutes=5)
+    [card] = (await service.search("ramen", None, "alice")).places
+    assert card["photo"] == "https://photos.example/a"
+    assert "photoUnavailable" not in card
 
 
 async def test_lat_lng_origin_biases_the_search() -> None:
