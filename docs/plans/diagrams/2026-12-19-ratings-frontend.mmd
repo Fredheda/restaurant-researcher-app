@@ -11,8 +11,7 @@ flowchart TB
   end
 
   subgraph state["State and calls (frontend/app)"]
-    HOOK["use-visits.ts: visits, Been cards, save, delete"]
-    VISITS["visits.ts: api calls, order, days"]
+    VISITS["visits.ts: visits, Been cards, save, delete, order, days"]
     BOOKMARKS["bookmarks.ts: Want to try calls, waking loop"]
   end
 
@@ -31,9 +30,9 @@ flowchart TB
   OVERLAY --> MODAL
   SHEET --> MODAL
   HISTORY --> MODAL
-  PAGE --> HOOK --> VISITS
+  PAGE --> VISITS
   PAGE --> BOOKMARKS
-  HOOK --> BOOKMARKS
+  VISITS --> BOOKMARKS
   VISITS -->|"fetch"| PROXY
   BOOKMARKS -->|"fetch"| PROXY
   PROXY --> APIV
@@ -42,7 +41,7 @@ flowchart TB
   classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
   classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
   classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
-  class HISTORY,MODAL,STARS,HOOK,VISITS new
+  class HISTORY,MODAL,STARS,VISITS new
   class PAGE,BOARD,CARD,OVERLAY,SHEET,BOOKMARKS changed
   class PROXY,APIV,APIB unchanged
   LEGEND["Legend: green new, amber changed, grey unchanged by this PR"]:::unchanged

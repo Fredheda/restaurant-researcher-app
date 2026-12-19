@@ -4,7 +4,7 @@
 
 - **Ticket:** RR-25
 - **Spec:** `../specs/2026-12-19-ratings.md`
-- **Status:** to be reviewed
+- **Status:** approved by the specialist (2026-12-19); open for the owner: a deleted visit that can come back (see "Known limits")
 - **Order:** first of two PRs. Branch from `main` after the docs PR merged. Run commands from the repo root unless they start with `cd backend`.
 
 ## TL;DR
