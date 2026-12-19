@@ -2,7 +2,7 @@
 
 - **Ticket:** RR-94 (investigation: RR-93)
 - **Tier:** small; the coordinator reviews spec and plan
-- **Status:** in review
+- **Status:** done (PR #122)
 - **Date:** 2026-12-19
 - **Plan:** `../plans/2026-12-19-hygiene-lookups.md`
 

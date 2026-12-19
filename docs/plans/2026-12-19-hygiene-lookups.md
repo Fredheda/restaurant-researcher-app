@@ -451,9 +451,9 @@ git commit -m "RR-94: retry failed hygiene lookups and keep the last rating"
 
 ### Task 3: Finish
 
-- [ ] **Step 1:** Run `auditing-branch-changes`, then `./scripts/ci-local.sh`.
-- [ ] **Step 2:** Open a draft PR. Its description has the line `Comments: backend/app/places/fhrs.py: what a refusal means and why some words do not match alone`.
-- [ ] **Step 3:** Set the spec to `Status: done (PR #<n>)`, tick this plan, commit.
+- [x] **Step 1:** Run `auditing-branch-changes`, then `./scripts/ci-local.sh`.
+- [x] **Step 2:** Open a draft PR. Its description has the line `Comments: backend/app/places/fhrs.py: what a refusal means and why some words do not match alone`.
+- [x] **Step 3:** Set the spec to `Status: done (PR #<n>)`, tick this plan, commit.
 
 ## Owner gates
 
