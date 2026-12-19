@@ -2,7 +2,7 @@
 
 - **Ticket:** RR-92
 - **Tier:** small; the coordinator reviews spec and plan
-- **Status:** in review
+- **Status:** done (PR #119)
 - **Date:** 2026-12-19
 - **Plan:** `../plans/2026-12-19-photo-kept-on-refresh.md`
 
