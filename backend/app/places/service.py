@@ -4,7 +4,8 @@ Order of work for `search`:
 1. A result list for the same normalised query and origin from the last
    24 hours, whose place rows are all under 30 days old, is reused: no
    Google call.
-2. Otherwise Google Text Search runs; hygiene ratings are looked up only for
+2. Otherwise Google Text Search runs, a second time inside the area when
+   only areas come back; hygiene ratings are looked up only for
    places with no fresh row.
 3. Cards are ranked (Google rating, then review count; places with fewer
    than 10 reviews dropped unless fewer than 5 would remain).
@@ -98,6 +99,10 @@ def rank(places: Sequence[CachedPlace]) -> list[CachedPlace]:
             -(c.place.review_count or 0),
         ),
     )
+
+
+def _only_areas(places: Sequence[GooglePlace]) -> bool:
+    return bool(places) and all("political" in p.types for p in places)
 
 
 class SearchService:
@@ -223,13 +228,19 @@ class SearchService:
             for pid in stored.place_ids
         ):
             return None
-        return [rows[pid] for pid in stored.place_ids]
+        cached = [rows[pid] for pid in stored.place_ids]
+        return None if _only_areas([c.place for c in cached]) else cached
 
     async def _from_google(
         self, query: str, origin: str | None, now: datetime
     ) -> list[CachedPlace]:
+        at = parse_origin(origin)
         try:
-            found = await self._places.search_text(query, parse_origin(origin))
+            found = await self._places.search_text(query, at)
+            if _only_areas(found):
+                found = await self._places.search_text(
+                    f"restaurants and bars in {query}", at
+                )
         except PlacesError as error:
             logger.warning("places search failed: %s", error)
             raise SearchError("search unavailable") from None
