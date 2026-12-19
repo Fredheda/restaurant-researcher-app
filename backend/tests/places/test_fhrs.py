@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from app.places.fhrs import HttpFhrsClient
+from app.places.fhrs import FhrsError, HttpFhrsClient
 
 
 def _est(name: str, postcode: str = "W1D 4SQ", rating: str = "5") -> dict:
@@ -81,18 +81,59 @@ async def test_missing_postcode_makes_no_call() -> None:
 
 
 @pytest.mark.parametrize(
-    "response", [httpx.Response(500), httpx.Response(200, text="not json")]
+    ("google", "fsa"),
+    [
+        ("Ñañito's", "Nanito's"),
+        ("Chatica", "La chatica"),
+        ("The Chatica", "Chatica"),
+        ("Kumasi Market", "New kumasi market"),
+        ("B Bagel Soho", "B Bagel Bakery Bar"),
+    ],
 )
-async def test_http_error_returns_none(response: httpx.Response) -> None:
-    client = HttpFhrsClient(
-        httpx.AsyncClient(transport=httpx.MockTransport(lambda r: response))
-    )
-    assert await client.rating_for("Koya", "W1D 4SQ") is None
+async def test_accents_lead_words_and_short_first_words_match(
+    google: str, fsa: str
+) -> None:
+    client = _client([_est("Other Place", rating="1"), _est(fsa, rating="4")])
+    assert await client.rating_for(google, "W1D 4SQ") == 4
 
 
-async def test_network_error_returns_none() -> None:
+@pytest.mark.parametrize(
+    ("google", "fsa"),
+    [
+        ("The Blue Door", "The Red Lion"),
+        ("New Loon Fung", "New Kumasi Market"),
+        ("The Market", "New Market"),
+        ("Market", "Kumasi Market"),
+        ("B Bagel Soho", "B Burger Soho"),
+        ("La Bodega", "La Chatica"),
+    ],
+)
+async def test_another_business_at_the_postcode_does_not_match(
+    google: str, fsa: str
+) -> None:
+    assert await _client([_est(fsa)]).rating_for(google, "W1D 4SQ") is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "message", "refused"),
+    [
+        (httpx.Response(403), "FSA returned HTTP 403", True),
+        (httpx.Response(429), "FSA returned HTTP 429", True),
+        (httpx.Response(500), "FSA returned HTTP 500", False),
+        (httpx.Response(200, text="not json"), "FSA returned a bad body", False),
+        (httpx.ConnectTimeout("detail"), "FSA failed: ConnectTimeout", False),
+    ],
+)
+async def test_a_failed_lookup_raises(
+    answer: httpx.Response | httpx.ConnectTimeout, message: str, refused: bool
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectTimeout("slow")
+        if isinstance(answer, httpx.ConnectTimeout):
+            raise answer
+        return answer
 
     client = HttpFhrsClient(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    assert await client.rating_for("Koya", "W1D 4SQ") is None
+    with pytest.raises(FhrsError) as caught:
+        await client.rating_for("Koya", "W1D 4SQ")
+    assert str(caught.value) == message
+    assert caught.value.refused is refused
