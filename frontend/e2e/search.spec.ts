@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test";
 import {
   card,
+  cardLink,
   clearSearchButton,
+  closeButton,
+  detailOverlay,
   searchButton,
   searchError,
   searchInput,
   searchPrompt,
+  selectCheckbox,
 } from "./selectors";
 
 // The browser tests send the sign-in header (playwright.config.ts), so this
@@ -41,6 +45,20 @@ test("a failing api shows the error and keeps the board", async ({ page }) => {
   await searchInput(page).press("Enter");
   await expect(searchError(page)).toHaveText("Search is unavailable right now. Try again.");
   await expect(searchPrompt(page)).toBeVisible();
+});
+
+test("a card opens from its picture, and its own controls stay usable", async ({ page }) => {
+  await page.goto("/");
+  await searchInput(page).fill("ramen");
+  await searchInput(page).press("Enter");
+  const box = (await card(page, "ramen-two").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + 60);
+  await expect(detailOverlay(page)).toBeVisible();
+  await closeButton(detailOverlay(page)).click();
+  await selectCheckbox(page, "Ramen Two").check();
+  await expect(detailOverlay(page)).toHaveCount(0);
+  // trial: fails when something covers the link, without leaving the app
+  await cardLink(page, "ramen-two", "Ann Author").click({ trial: true });
 });
 
 test.describe("at 360 px", () => {

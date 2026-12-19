@@ -19,6 +19,8 @@ export const chatChips = (page: Page) => page.getByRole("button", { name: /^Ask:
 export const card = (page: Page, id: string) => page.getByTestId(`card-${id}`);
 export const cardOpenButton = (page: Page, id: string) =>
   card(page, id).getByRole("button").first();
+export const cardLink = (page: Page, id: string, name: string) =>
+  card(page, id).getByRole("link", { name });
 export const selectCheckbox = (page: Page, placeName: string) =>
   page.getByLabel(`Select ${placeName} to compare`);
 export const compareButton = (page: Page) =>
