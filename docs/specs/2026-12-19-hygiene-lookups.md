@@ -18,7 +18,7 @@
 - Any status other than 200, a network error, a timeout or an unreadable body is a failed lookup. It is logged as `hygiene lookup failed: FSA returned HTTP 403`, or with the error's class name, never with the place name or address.
 - A failed lookup keeps what the place row already had. With no earlier check the card hides the badge; with a check older than 30 days it keeps the last known rating.
 - The place is tried again after 5 minutes, by the next search that returns it or by Refresh on the saved place. A search reused from the last 24 hours also tries again; it still makes no Google call.
-- After a 403 or 429 no lookup is sent for any place for 5 minutes. The FSA does not publish its limit; the one block seen in RR-93 lifted in under a minute.
+- After a 403 or 429 no lookup is sent for any place for 5 minutes. The lookups of one search start together (at most 10), so those already sent are not stopped. The FSA does not publish its limit; the one block seen in RR-93 lifted in under a minute.
 - The delays live in the api process and are lost on a restart.
 
 Opening the saved list makes no lookups: it stays fast, and Refresh covers a single place.

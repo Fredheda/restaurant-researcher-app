@@ -73,7 +73,7 @@ flowchart TB
 - A wrong rating is worse than none: the name rules must not accept a different business.
 - A failed lookup must never be stored as a completed check.
 
-The code below passed all 257 backend tests, ruff and pyright in a scratch copy of `main` with RR-92's code.
+The code below passed all 258 backend tests, ruff and pyright in a scratch copy of `main` with RR-92's code.
 
 ---
 
