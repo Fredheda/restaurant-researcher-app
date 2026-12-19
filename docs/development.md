@@ -71,7 +71,7 @@ npm ci
 npm run dev        # http://localhost:3000
 ```
 
-`npm run dev` and `npm run start` listen on 127.0.0.1 only. For another port: `npm run dev -- --port 3001`.
+`npm run dev` and `npm run start` listen on 127.0.0.1 only. For another port: `npm run dev -- --port 3001`. Started by an AI agent, `next dev` keeps a block of its own in `frontend/AGENTS.md`; commit that block when it changes.
 
 Try asking for a place by name in the chat panel (for example "Fogo de Chão", defined in `frontend/app/fixtures/places.ts`). Names are matched without accents or punctuation. Anything not in the fixtures gets a "couldn't find that place" reply.
 
@@ -91,14 +91,21 @@ The browser tests (`frontend/e2e/`) serve `.next/standalone` laid out as the Doc
 
 `./scripts/ci-local.sh` runs the deploy-script and supply-chain tests, the backend checks and all of the above in CI order (plus `actionlint` when installed) and stops at the first failure.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on every pull request and on nothing else. Which jobs run on a draft, which once the PR is ready, and the docs-only skip: `AGENTS.md`, "Commands".
+GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on every pull request, never on a push to `main`, and never builds an image.
 
-`.github/workflows/security.yml` adds secret scanning and workflow linting on every pull request, plus a weekly dependency audit (`npm-audit`, also startable by hand from the Actions tab) that runs `scripts/audit-gate.mjs`. If it fails, open the run under Actions > Security: bump the vulnerable dependency, or, when the output says the exception is no longer needed, remove the exception; there is no PR to block, so the failure is the alert.
+- A draft PR runs `changes`, `backend` and `checks` (deploy-script tests, supply-chain guard, vitest, lint, `tsc`).
+- `build` (production build plus the browser tests) and the AI review run once the PR is ready.
+- A PR that changes only `*.md` files or `docs/` skips `backend`, `checks` and `build`.
+
+`.github/workflows/claude-review.yml` is a comment-only AI review of every push to a ready PR, ending with an advisory `Verdict:` line. Of the bot PRs it reviews only those by Devin and Claude. The owner can request a review with `@claude`.
+
+`.github/workflows/security.yml` adds secret scanning (`gitleaks`) and workflow linting on every pull request, both blocking, plus a weekly dependency audit (`npm-audit`, also startable by hand from the Actions tab) that runs `scripts/audit-gate.mjs`. If it fails, open the run under Actions > Security: bump the vulnerable dependency, or, when the output says the exception is no longer needed, remove the exception; there is no PR to block, so the failure is the alert. There is no CodeQL and no audit of the backend packages. Locally: `gitleaks git . --redact`, `actionlint`.
 
 `next-env.d.ts` and `*.tsbuildinfo` are generated and gitignored.
 
 ## Dependencies
 
+- **Updates:** Dependabot opens monthly PRs, grouped per ecosystem (`.github/dependabot.yml`). npm, pip, Node-image and Python-image majors and the Python minor are ignored there and done by hand; GitHub Actions majors arrive as separate PRs. Security updates come from the repo settings and open at once.
 - **Cooldown:** `frontend/.npmrc` and `backend/poetry.toml` make npm and Poetry resolve only versions that are at least 14 days old, the same window as Dependabot. `npm ci` and `poetry install` are not affected: they install what the lockfiles name.
 - **A security fix younger than 14 days** is taken only on the owner's yes for that package and version, with a one-off command and no committed exclusion: `npm install <package>@<version> --min-release-age-exclude=<package>` or `POETRY_SOLVER_MIN_RELEASE_AGE_EXCLUDE=<package> poetry update <package>`.
 - **Exact pins:** Poetry is pinned in `.github/workflows/ci.yml` and `backend/Dockerfile` (bump both together), pip in `backend/Dockerfile`. Only the image install also applies the 14-day window to Poetry's own dependencies. GitHub Actions are pinned by commit with the release as a comment; Dependabot updates them.
