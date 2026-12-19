@@ -1,0 +1,35 @@
+flowchart TB
+    subgraph browser [Browser]
+        P[Page: search and Refresh]
+    end
+    subgraph web [Web app]
+        X[api proxy]
+    end
+    subgraph backend [Backend]
+        S[SearchService: keeps the last rating, retries after 5 min, pauses after a refusal]
+        F[FSA client: raises on failure, new name rules]
+    end
+    subgraph data [Data]
+        D[(rr.places)]
+    end
+    subgraph external [External]
+        A[FSA ratings api]
+    end
+    P --> X
+    X --> S
+    S --> D
+    S --> F
+    F --> A
+    F -->|FhrsError| S
+    classDef new fill:#c8f0c8,stroke:#2e7d32
+    classDef changed fill:#ffe8b3,stroke:#8a6d00
+    classDef same fill:#eeeeee,stroke:#888888
+    class S,F changed
+    class P,X,D,A same
+    linkStyle 0,1,2,3,4 stroke:#888888
+    linkStyle 5 stroke:#2e7d32
+    subgraph legend [Legend]
+        L1[new]:::new
+        L2[changed]:::changed
+        L3[unchanged]:::same
+    end
