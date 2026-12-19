@@ -52,7 +52,7 @@ flowchart TB
 - Modify: `frontend/app/card.tsx`, `frontend/app/google-attribution.tsx`
 - Test: `frontend/e2e/search.spec.ts`, `frontend/e2e/selectors.ts`, `frontend/e2e/fake-api.mjs`
 
-- [ ] **Step 1: Write the failing browser test**
+- [x] **Step 1: Write the failing browser test**
 
 `frontend/e2e/fake-api.mjs`, in `place`, after `source: "google",`:
 
@@ -85,12 +85,14 @@ test("a card opens from its picture, and its own controls stay usable", async ({
 });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd frontend && npm run build && npm run e2e`
 Expected: 1 failed (the detail view does not open).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
+
+Also added: `isolate` on the card `div`, so `z-10` stays inside the card and cannot paint over an overlay.
 
 `frontend/app/card.tsx`, the open button:
 
@@ -110,19 +112,19 @@ and on the "Compare" `label`, add `z-10` to its classes:
     <a href={href} target="_blank" rel="noreferrer" className="relative z-10 underline">
 ```
 
-- [ ] **Step 4: Run all frontend checks**
+- [x] **Step 4: Run all frontend checks**
 
 Run: `cd frontend && npm test && npm run lint && npx tsc --noEmit && npm run build && npm run e2e`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend
 git commit -m "RR-90: open a card by clicking anywhere on it"
 ```
 
-- [ ] **Step 6: Finish**
+- [x] **Step 6: Finish**
 
 Set the spec to `Status: done (PR #<n>)`, tick this plan, commit, run `./scripts/ci-local.sh`, audit, open the PR.
 
