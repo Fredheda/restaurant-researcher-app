@@ -1,0 +1,29 @@
+flowchart TB
+    subgraph browser [Browser]
+        B[Header search]
+    end
+    subgraph backend [Backend]
+        S[SearchService]
+        C[Stored searches: all-area entries skipped]
+    end
+    subgraph data [Data]
+        D[(Azure SQL)]
+    end
+    subgraph external [External]
+        G[Places Text Search]
+    end
+    B --> S
+    S --> C
+    C --> D
+    S --> G
+    S -->|only areas: search again| G
+    classDef changed fill:#ffe8b3,stroke:#8a6d00
+    classDef same fill:#eeeeee,stroke:#888888
+    class S,C changed
+    class B,D,G same
+    linkStyle 0,2,3 stroke:#888888
+    linkStyle 1,4 stroke:#8a6d00
+    subgraph legend [Legend]
+        L2[changed]:::changed
+        L3[unchanged]:::same
+    end
