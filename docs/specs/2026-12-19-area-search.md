@@ -2,7 +2,7 @@
 
 - **Ticket:** RR-91
 - **Tier:** small; the coordinator reviews spec and plan
-- **Status:** draft
+- **Status:** done (PR #116)
 - **Date:** 2026-12-19
 - **Plan:** `../plans/2026-12-19-area-search.md`
 

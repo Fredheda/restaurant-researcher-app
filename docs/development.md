@@ -9,7 +9,7 @@ Run the frontend from `frontend/` and the backend from `backend/`. The header se
 
 ## Backend
 
-One FastAPI codebase and image for two apps. `APP_ROLE=api` serves `/api/searches` (Google Places search with FSA hygiene ratings, cached) and its events stream; `APP_ROLE=agent` serves the LangGraph agent over AG-UI at `/agent/restaurant_researcher`. Both serve `/health`.
+One FastAPI codebase and image for two apps. `APP_ROLE=api` serves `/api/searches` (Google Places search with FSA hygiene ratings, cached) and its events stream; a query that Google answers only with areas is searched again as "restaurants and bars in <query>"; `APP_ROLE=agent` serves the LangGraph agent over AG-UI at `/agent/restaurant_researcher`. Both serve `/health`.
 
 ```bash
 cd backend

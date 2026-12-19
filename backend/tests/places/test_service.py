@@ -1,5 +1,6 @@
 import asyncio
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -370,3 +371,42 @@ async def test_get_reads_the_store_in_a_fresh_process() -> None:
     assert found is not None and found.query == "ramen"
     assert [c["id"] for c in found.places] == ["p1"]
     assert await fresh.get("unknown", "alice") is None
+
+
+AREA = replace(gplace("soho"), types=("sublocality", "political"))
+
+
+class AreaPlaces(FakePlaces):
+    async def search_text(self, query, origin):
+        found = await super().search_text(query, origin)
+        return found if query.startswith("restaurants and bars in ") else [AREA]
+
+
+async def test_an_area_is_searched_again_for_venues_in_it() -> None:
+    service, places, _, cache, _ = make(AreaPlaces([gplace("bar")]))
+    result = await service.search("Soho", None, "alice")
+    await service.drain()
+    assert [c["id"] for c in result.places] == ["bar"]
+    assert [q for q, _ in places.search_calls] == [
+        "Soho",
+        "restaurants and bars in Soho",
+    ]
+    stored = await cache.get_search_by_id(result.id, "alice")
+    assert stored is not None and stored.query == "Soho"
+
+
+@pytest.mark.parametrize("found", [[AREA, gplace("p1")], []])
+async def test_an_answer_that_is_not_only_areas_is_kept(found) -> None:
+    service, places, _, _, _ = make(FakePlaces(found))
+    result = await service.search("Soho", None, "alice")
+    assert len(result.places) == len(found)
+    assert len(places.search_calls) == 1
+
+
+async def test_a_stored_search_of_only_areas_is_not_reused() -> None:
+    service, places, _, _, _ = make(FakePlaces([AREA]))
+    await service.search("Soho", None, "alice")
+    await service.drain()
+    places.places = [gplace("bar")]
+    result = await service.search("Soho", None, "alice")
+    assert [c["id"] for c in result.places] == ["bar"]
