@@ -4,7 +4,7 @@
 - The CopilotKit route takes only POST, accepts four runtime methods and replaces the agent's error text. Keep these limits when you change it.
 - The chat panel answers from `app/fixtures/places.ts` and does not call the CopilotKit route.
 - Read environment variables at request time. A `next.config` rewrite would bake them into the image.
-- Use the colour and font tokens in `app/globals.css`. Fonts are system stacks only: no bundled or hosted fonts.
+- Use the colour and font tokens in `app/globals.css`.
 - Design mobile-first from 360 px; `e2e/mobile.spec.ts` guards that width.
 - Browser tests need no network: they start `e2e/fake-api.mjs` and `e2e/fake-agent.mjs` and send the sign-in header, so they exercise the signed-in path.
 - `next dev` rewrites the block below when the Next.js version changes it. Commit that change; write own rules above the block.
