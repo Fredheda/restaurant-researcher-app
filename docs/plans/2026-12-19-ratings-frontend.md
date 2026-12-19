@@ -40,7 +40,7 @@ From "API contract for PR 2" in the backend plan:
 | Contract | Here |
 |---|---|
 | Every visit key is sent, `null` where empty | `newVisit` sets them all; an empty note is sent as `null` |
-| The answer holds the visit as stored | `useVisits` in `visits.ts` keeps the answer, never the draft |
+| The answer holds the visit that was sent, cleaned | `useVisits` in `visits.ts` keeps the answer, never the draft |
 | A late older attempt answers with its own body | `save` ignores an answer older than the one shown, and any answer after the visit was deleted or found gone |
 | `404 not found` on an edit | `VisitGone`: "This visit was deleted.", and the visit leaves the lists |
 | `404 unknown place` | `UnknownPlace`: "This place is not stored yet. Try again in a moment." The form keeps everything; `Save again` sends the same id |
@@ -1486,7 +1486,7 @@ async function post(path: string, body: unknown): Promise<Response> {
   return response;
 }
 
-/** Returns the visit as stored, which can differ from the one sent. */
+/** Returns the api's version of the visit: texts trimmed, empty lines dropped. */
 export async function postVisit(visit: Visit, isNew: boolean): Promise<Visit> {
   const response = await post("/api/visits", { isNew, visit });
   if (response.status === 404) {
