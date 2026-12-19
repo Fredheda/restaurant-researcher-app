@@ -3,6 +3,7 @@
 // forwards (401 otherwise, like the real api). A query containing "slow" waits
 // 1.5 s; one containing "fail" gets 502. GET and POST /api/bookmarks keep a
 // per-user list in memory (404 for a place the searches never returned).
+// The first GET of the user "e2e-waking" gets 503, like a sleeping database.
 // POST /api/bookmarks/refresh gives a saved place a newer date.
 // Port: E2E_API_PORT (default 3918).
 import { createServer } from "node:http";
@@ -35,10 +36,15 @@ function json(response, status, body) {
 const known = [place("ramen-one", "Ramen One"), place("ramen-two", "Ramen Two")];
 // Saved places per signed-in user, newest first; they last as long as the server.
 const saved = new Map();
+let asleep = true;
 
 function bookmarks(request, response) {
   const user = request.headers["x-ms-client-principal-id"];
   if (!user) return json(response, 401, { error: "sign-in required" });
+  if (request.method === "GET" && user === "e2e-waking" && asleep) {
+    asleep = false;
+    return json(response, 503, { error: "bookmarks unavailable" });
+  }
   if (request.method === "GET") return json(response, 200, { places: saved.get(user) ?? [] });
   let raw = "";
   request.on("data", (chunk) => (raw += chunk));

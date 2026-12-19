@@ -2,7 +2,7 @@ import type { PlaceResult } from "./types";
 import { Card } from "./card";
 
 export type BoardTab = "results" | "saved";
-export type SavedStatus = "loading" | "failed" | "loaded";
+export type SavedStatus = "loading" | "waking" | "failed" | "loaded";
 
 const TAB_IDS: Record<BoardTab, string> = {
   results: "board-tab-results",
@@ -93,8 +93,12 @@ export function Board({
         </button>
       </div>
       <div role="tabpanel" id={PANEL_ID} aria-labelledby={TAB_IDS[tab]}>
-        {tab === "saved" && savedStatus === "loading" ? (
-          <p className="text-sm text-muted">Loading your saved places…</p>
+        {tab === "saved" && (savedStatus === "loading" || savedStatus === "waking") ? (
+          <p role="status" className="text-sm text-muted">
+            {savedStatus === "loading"
+              ? "Loading your saved places…"
+              : "Waking up your saved places…"}
+          </p>
         ) : tab === "saved" && savedStatus === "failed" ? (
           <div className="flex flex-col items-start gap-2 text-sm text-ink">
             <p>Could not load your saved places.</p>
