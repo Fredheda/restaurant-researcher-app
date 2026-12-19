@@ -56,6 +56,11 @@ describe("DetailOverlay", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("names Google Maps for a place from Google", () => {
+    render(<DetailOverlay place={{ ...sabor, source: "google" }} onClose={vi.fn()} onRate={vi.fn()} />);
+    expect(screen.getByText("Google Maps")).toBeInTheDocument();
+  });
+
   it("calls onRate from the Rate this visit button", async () => {
     const onRate = vi.fn();
     render(<DetailOverlay place={sabor} onClose={vi.fn()} onRate={onRate} />);

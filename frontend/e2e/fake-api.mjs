@@ -12,6 +12,7 @@ const port = Number(process.env.E2E_API_PORT ?? "3918");
 const place = (id, name) => ({
   id,
   name,
+  source: "google",
   type: "Ramen",
   neighbourhood: "Soho",
   priceTier: "££",

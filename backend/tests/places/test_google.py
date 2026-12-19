@@ -290,3 +290,39 @@ async def test_details_transport_error_raises_places_error() -> None:
 
     with pytest.raises(PlacesError, match="ConnectTimeout"):
         await _client(handler).place_details("ChIJ-koya")
+
+
+@pytest.mark.parametrize(
+    ("photo", "credit"),
+    [
+        (
+            {
+                "authorAttributions": [
+                    {"displayName": "Ann", "uri": "//maps.google.com/maps/contrib/1"}
+                ],
+                "googleMapsUri": "https://maps.google.com/p/1",
+            },
+            (
+                "Ann",
+                "https://maps.google.com/maps/contrib/1",
+                "https://maps.google.com/p/1",
+            ),
+        ),
+        ({}, ("", None, None)),
+        (
+            {
+                "authorAttributions": [
+                    {"displayName": "Ann", "uri": "javascript:alert(1)"}
+                ],
+                "googleMapsUri": "http://maps.example/1",
+            },
+            ("Ann", None, None),
+        ),
+    ],
+)
+async def test_photo_credit_keeps_only_https_links(photo: dict, credit: tuple) -> None:
+    raw = {**FULL_PLACE, "photos": [{"name": "places/ChIJ-koya/photos/abc", **photo}]}
+    client = _client(lambda r: httpx.Response(200, json={"places": [raw]}))
+    [place] = await client.search_text("koya", None)
+    found = (place.photo_author, place.photo_author_url, place.photo_maps_url)
+    assert found == credit

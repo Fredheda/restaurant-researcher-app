@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ScoreBar } from "./score-bar";
+import { GoogleAttribution } from "./google-attribution";
 
 export type ScoredLine = { id: string; name: string; price?: string; score: number | null };
 
@@ -68,11 +69,13 @@ function LineRow({
 /** Controlled-by-itself rating form for one visit; Save hands the draft to `onSave`. */
 export function RatingSheet({
   placeName,
+  fromGoogle = false,
   initial,
   onSave,
   onClose,
 }: {
   placeName: string;
+  fromGoogle?: boolean;
   initial: VisitDraft;
   onSave: (draft: VisitDraft) => void;
   onClose: () => void;
@@ -109,6 +112,7 @@ export function RatingSheet({
           <div className="min-w-0">
             <h2 className="font-display text-xl font-semibold break-words text-ink">{placeName}</h2>
             <p className="text-xs text-muted">Visit · {draft.visitedOn}</p>
+            {fromGoogle && <GoogleAttribution className="mt-1" />}
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted">
             ✕

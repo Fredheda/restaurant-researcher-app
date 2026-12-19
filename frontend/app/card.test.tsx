@@ -91,4 +91,32 @@ describe("Card", () => {
     expect(onToggleSelect).toHaveBeenCalledWith("fogo-de-chao-bishopsgate");
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  it("credits the photo author and Google Maps, with links outside the open button", () => {
+    const found = {
+      ...fogo,
+      source: "google" as const,
+      photo: "https://example.com/p.jpg",
+      photoCredit: {
+        author: "Ann Author",
+        authorUrl: "https://maps.google.com/maps/contrib/1",
+        mapsUrl: "https://maps.google.com/p/1",
+      },
+    };
+    render(<Card place={found} selected={false} onToggleSelect={vi.fn()} onOpen={vi.fn()} />);
+    const author = screen.getByRole("link", { name: "Ann Author" });
+    expect(author).toHaveAttribute("href", found.photoCredit.authorUrl);
+    expect(author.closest("button")).toBeNull();
+    expect(screen.getByRole("link", { name: "Google Maps" })).toHaveAttribute("href", found.photoCredit.mapsUrl);
+    expect(screen.getByText("Google Maps")).toHaveAttribute("translate", "no");
+  });
+
+  it("names Google Maps alone without an author, and not at all for a demo place", () => {
+    const { rerender } = render(
+      <Card place={{ ...fogo, source: "google" }} selected={false} onToggleSelect={vi.fn()} onOpen={vi.fn()} />
+    );
+    expect(screen.getByText("Google Maps").closest("p")).toHaveTextContent(/^Google Maps$/);
+    rerender(<Card place={fogo} selected={false} onToggleSelect={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.queryByText("Google Maps")).not.toBeInTheDocument();
+  });
 });

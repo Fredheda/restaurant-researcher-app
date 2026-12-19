@@ -26,6 +26,10 @@ export type PlaceResult = {
   enriching?: boolean;
   /** When the Google fields were fetched (ISO time); absent on fixtures. */
   updatedAt?: string;
+  /** Set on cards built from Google Places data, which must say so. */
+  source?: "google";
+  /** Who took `photo`; `author` is "" when Google names nobody. */
+  photoCredit?: { author: string; authorUrl: string | null; mapsUrl: string | null };
 
   overview: {
     /** Google rating and review count; null when Google has none. */

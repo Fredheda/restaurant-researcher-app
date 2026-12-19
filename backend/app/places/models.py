@@ -27,3 +27,6 @@ class GooglePlace:
     photo_ref: str | None
     type_label: str | None
     types: tuple[str, ...]
+    photo_author: str | None = None
+    photo_author_url: str | None = None
+    photo_maps_url: str | None = None

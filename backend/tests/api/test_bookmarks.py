@@ -265,6 +265,29 @@ async def test_refresh_needs_a_principal_and_a_place_id() -> None:
         assert h.places.details_calls == []
 
 
+async def test_a_card_credits_its_photo_and_hides_one_of_unknown_author() -> None:
+    h = Harness()
+    h.places.places = [
+        replace(
+            gplace("p1", photo="places/p1/photos/a"),
+            photo_author_url="https://a.example/ann",
+            photo_maps_url="https://m.example/1",
+        ),
+        replace(gplace("p2", photo="places/p2/photos/b"), photo_author=None),
+    ]
+    async with h.client() as c:
+        r = await c.post("/api/searches", json={"query": "ramen"}, headers=ALICE)
+    cards = {card["id"]: card for card in r.json()["places"]}
+    assert cards["p1"]["source"] == "google"
+    assert cards["p1"]["photoCredit"] == {
+        "author": "Ann",
+        "authorUrl": "https://a.example/ann",
+        "mapsUrl": "https://m.example/1",
+    }
+    assert "photo" not in cards["p2"] and "photoCredit" not in cards["p2"]
+    assert h.places.photo_calls == ["places/p1/photos/a"]
+
+
 async def test_a_failing_store_is_503_without_detail() -> None:
     h = Harness()
     h.services.bookmarks = BrokenBookmarks()

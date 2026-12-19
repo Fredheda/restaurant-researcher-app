@@ -1,4 +1,5 @@
 import type { PlaceResult } from "./types";
+import { GoogleAttribution } from "./google-attribution";
 
 const NONE = "–";
 
@@ -61,6 +62,7 @@ export function ComparePanel({
             </tbody>
           </table>
         </div>
+        {places.some((p) => p.source === "google") && <GoogleAttribution className="mt-3" />}
       </div>
     </div>
   );

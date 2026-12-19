@@ -1,15 +1,19 @@
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.places.models import GooglePlace
 from app.store.cache import (
+    PLACE_COLUMNS,
     CachedPlace,
     InMemoryPlaceCache,
+    SqlPlaceCache,
     StoredSearch,
     TimeoutCache,
+    row_to_place,
 )
 
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
@@ -198,3 +202,37 @@ async def test_timeout_cache_stores_one_place() -> None:
     await cache.save_place(place("p1"))
 
     assert list(inner.places) == ["p1"]
+
+
+async def test_the_sql_upsert_and_row_reader_agree_on_every_column() -> None:
+    sent: list[tuple] = []
+
+    class Connection:
+        def cursor(self):
+            return self
+
+        def execute(self, sql: str, parameters: tuple) -> None:
+            sent.append(parameters)
+
+        def commit(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    cached = place("p1")
+    cached = replace(
+        cached,
+        place=replace(
+            cached.place,
+            photo_ref="places/p1/photos/a",
+            types=("cafe",),
+            photo_author="Ann",
+            photo_author_url="https://a.example/ann",
+            photo_maps_url="https://m.example/1",
+        ),
+    )
+    await SqlPlaceCache(Connection, "rr").save_place(cached)
+
+    row = sent[0][-len(PLACE_COLUMNS.split(",")) :]
+    assert row_to_place(row) == cached

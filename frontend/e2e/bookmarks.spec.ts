@@ -24,6 +24,7 @@ test.describe("saving", () => {
     await searchInput(page).fill("ramen");
     await searchInput(page).press("Enter");
     await expect(card(page, "ramen-one")).toBeVisible();
+    await expect(card(page, "ramen-one")).toContainText("Google Maps");
     await saveButton(page, "Ramen One").click();
     await expect(savedTab(page, 1)).toBeVisible();
 

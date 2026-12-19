@@ -1,6 +1,7 @@
 import type { PlaceResult } from "./types";
 import { HygieneBadge } from "./hygiene-badge";
 import { photoStyle, ratingBadge, routeSummary } from "./place-view";
+import { GoogleAttribution } from "./google-attribution";
 
 function Shimmer({ width }: { width: string }) {
   return (
@@ -120,6 +121,9 @@ export function Card({
           </span>
         )}
       </button>
+      {place.source === "google" && (
+        <GoogleAttribution credit={place.photoCredit} className="px-3 pb-2" />
+      )}
       {onToggleSave && (
         <SaveButton
           place={place}

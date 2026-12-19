@@ -231,7 +231,14 @@ describe("Page bookmarks", () => {
     expect(screen.queryByText(/search for a place above/i)).toBeNull();
   });
 
-  const older = { ...kept, whyThis: "Near the river.", updatedAt: "2026-01-05T12:00:00+00:00" };
+  const older = {
+    ...kept,
+    whyThis: "Near the river.",
+    updatedAt: "2026-01-05T12:00:00+00:00",
+    source: "google" as const,
+    photo: "https://example.com/p.jpg",
+    photoCredit: { author: "Ann Author", authorUrl: null, mapsUrl: null },
+  };
   const fresh = {
     ...kept,
     whyThis: undefined,
@@ -243,6 +250,14 @@ describe("Page bookmarks", () => {
     await userEvent.click(within(await screen.findByTestId(`card-${id}`)).getAllByRole("button")[0]);
     return within(screen.getByTestId("detail-overlay"));
   }
+
+  it("names Google Maps on the rating sheet of a place from Google", async () => {
+    stubApi(() => Response.json({ places: [older] }));
+    render(<Page />);
+    const overlay = await openCard("kept-one");
+    await userEvent.click(overlay.getByRole("button", { name: "Rate this visit" }));
+    expect(within(screen.getByRole("dialog")).getByText("Google Maps")).toBeInTheDocument();
+  });
 
   it("refreshes a saved place in the open view and on the list", async () => {
     stubApi((url) =>
@@ -257,6 +272,7 @@ describe("Page bookmarks", () => {
     expect(screen.getAllByText("Near the river.").length).toBeGreaterThan(0);
     await userEvent.click(overlay.getByRole("button", { name: "Close" }));
     expect((await openCard("kept-one")).getByText("2 New Street")).toBeInTheDocument();
+    expect(screen.queryByText(/Ann Author/)).toBeNull();
   });
 
   it("allows no second call by closing and reopening, and still reports the failure", async () => {

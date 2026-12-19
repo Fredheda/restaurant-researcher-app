@@ -80,7 +80,7 @@ flowchart TB
 **Interfaces:**
 - Produces: card keys `source: "google"` and, only beside `photo`, `photoCredit: {author: str, authorUrl: str | null, mapsUrl: str | null}`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `backend/tests/fakes.py`, in `gplace`, after `types=(...)`:
 
@@ -201,12 +201,12 @@ In `backend/tests/test_apply_schema.py` add `"005_photo_credit.sql",` to the dry
     assert len(headers) == 13
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd backend && poetry run pytest -q`
 Expected: FAIL (`GooglePlace` has no `photo_author`; two schema tests).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `backend/sql/005_photo_credit.sql`:
 
@@ -336,12 +336,12 @@ in `_card`, add `"source": "google",` after `"id": p.id,`, and replace the photo
         }
 ```
 
-- [ ] **Step 4: Run all backend checks**
+- [x] **Step 4: Run all backend checks**
 
 Run: `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright && cd .. && ./scripts/apply-schema.sh --check | grep -c '^-- 0'`
 Expected: all pass; `13`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend
@@ -359,7 +359,7 @@ git commit -m "RR-88: store the photo credit and send it on the card"
 - Consumes: `source`, `photoCredit` (Task 1).
 - Produces: `GoogleAttribution({ credit?, className })`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `card.test.tsx`, inside `describe("Card")`:
 
@@ -430,12 +430,12 @@ and in "refreshes a saved place in the open view and on the list", as the last l
     expect(screen.queryByText(/Ann Author/)).toBeNull();
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd frontend && npm test`
 Expected: FAIL (no "Google Maps").
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `frontend/app/types.ts`, after `updatedAt?: string;`:
 
@@ -515,12 +515,12 @@ export function GoogleAttribution({
             : p,
 ```
 
-- [ ] **Step 4: Run all frontend checks**
+- [x] **Step 4: Run all frontend checks**
 
 Run: `cd frontend && npm test && npm run lint && npx tsc --noEmit && npm run build`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend
@@ -529,7 +529,7 @@ git commit -m "RR-88: name Google Maps and the photo author"
 
 ### Task 3: Browser test and docs
 
-- [ ] **Step 1: Write the failing browser test**
+- [x] **Step 1: Write the failing browser test**
 
 `frontend/e2e/bookmarks.spec.ts`, in "a saved result is on Want to try after a reload…", after `await expect(card(page, "ramen-one")).toBeVisible();` (first occurrence):
 
@@ -537,12 +537,12 @@ git commit -m "RR-88: name Google Maps and the photo author"
     await expect(card(page, "ramen-one")).toContainText("Google Maps");
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd frontend && npm run build && npm run e2e`
 Expected: 1 failed.
 
-- [ ] **Step 3: Make the fake api answer like the real one**
+- [x] **Step 3: Make the fake api answer like the real one**
 
 `frontend/e2e/fake-api.mjs`, in `place`, after `name,`:
 
@@ -553,13 +553,13 @@ Expected: 1 failed.
 Run: `cd frontend && npm run e2e`
 Expected: all pass.
 
-- [ ] **Step 4: Docs**
+- [x] **Step 4: Docs**
 
 - `docs/development.md`, a new paragraph after the "Saved places" paragraph: ``Google's rules for showing Places data without a map: cards, the detail view and compare say "Google Maps", and a card photo names its author (`app/google-attribution.tsx`). A photo cached before `backend/sql/005_photo_credit.sql` has no author and is not shown until the place is fetched again.``
 - `README.md`, "Detail view" bullet, append: `Google data is marked "Google Maps", and card photos name their author.`
 - Spec: `Status: done (PR #<n>)`; tick this plan.
 
-- [ ] **Step 5: Commit and verify**
+- [x] **Step 5: Commit and verify**
 
 ```bash
 git add frontend/e2e docs README.md
