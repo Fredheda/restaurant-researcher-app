@@ -90,11 +90,12 @@ export default function Page() {
     mark("refreshing");
     try {
       const fresh = await refreshBookmark(place.id);
+      const noPhoto = fresh.photoUnavailable ? {} : { photo: undefined, photoCredit: undefined };
       // Keep what the api never sends; drop what it omits on purpose (no photo, badge hidden).
       const swap = (list: PlaceResult[]) =>
         list.map((p) =>
           p.id === fresh.id
-            ? { ...p, photo: undefined, photoCredit: undefined, hygieneRating: undefined, ...fresh }
+            ? { ...p, ...noPhoto, hygieneRating: undefined, ...fresh }
             : p,
         );
       setSaved(swap);

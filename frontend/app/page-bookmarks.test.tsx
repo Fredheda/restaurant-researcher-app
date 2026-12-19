@@ -275,6 +275,21 @@ describe("Page bookmarks", () => {
     expect(screen.queryByText(/Ann Author/)).toBeNull();
   });
 
+  it("keeps the photo and its credit when the photo lookup failed", async () => {
+    stubApi((url) =>
+      url === "/api/bookmarks/refresh"
+        ? Response.json({ place: { ...fresh, photo: undefined, photoUnavailable: true } })
+        : Response.json({ places: [older] }),
+    );
+    render(<Page />);
+    const overlay = await openCard("kept-one");
+    await userEvent.click(overlay.getByRole("button", { name: "Refresh" }));
+    expect(await overlay.findByText("Updated 13 Dec 2026")).toBeInTheDocument();
+    const card = screen.getByTestId("card-kept-one");
+    expect(within(card).getByText(/Ann Author/)).toBeInTheDocument();
+    expect(card.innerHTML).toContain("https://example.com/p.jpg");
+  });
+
   it("allows no second call by closing and reopening, and still reports the failure", async () => {
     let answer: (response: Response) => void = () => undefined;
     const fetchMock = stubApi((url) =>
