@@ -32,19 +32,20 @@ cd backend && poetry install && poetry run pytest -q && poetry run ruff check . 
 
 ## Changes production or live data: only on the owner's yes
 
-- `gh workflow run deploy.yml` and `./scripts/ship.sh` deploy code; `./scripts/redeploy.sh` rolls the apps to an existing image.
+- `gh workflow run deploy.yml` and `./scripts/ship.sh` deploy code; `./scripts/redeploy.sh` rolls the apps to an existing image; `./scripts/build-push.sh` runs a billed build in the shared registry and moves `:latest`.
 - `gh workflow run deploy-infra.yml` and `./infra/deploy.sh` change the Container Apps.
-- `./scripts/apply-schema.sh` writes to the live database. Only the owner runs it, with his own `az login`; agents run only `--dry-run` and `--check`, which are offline.
+- `./scripts/apply-schema.sh` writes to the live database. Only the owner runs it, with their own `az login`; agents run only `--dry-run` and `--check`, which are offline.
 - `./scripts/approve-user.sh`, `setup-easyauth.sh`, `setup-github-deploy.sh` and `setup-acr-purge.sh` change access, secrets or the registry.
 - A merge deploys nothing, and every run of the two deploy workflows waits for the owner's approval.
 
 ## Security invariants
 
-- Keep emails out of the repo, PR text and logs.
+- Keep emails and Azure tenant, subscription and client ids out of the repo, PR text and logs: all three are public here.
+- Easy Auth stays on for the whole web app, never excluding `/api/*`, and the api and agent apps stay on internal ingress: all three trust the `x-ms-client-principal-*` headers.
 - Both web proxies drop every client header except content type, accept and the Easy Auth principal, so a client cannot pass its own credentials to the internal apps.
 - `ALLOW_ANONYMOUS` works only when `API_URL` is loopback, so it cannot open a deployed proxy.
 - Error text from the agent, Google, the FSA or the database never reaches a client or a log: it can carry keys, addresses or server names.
-- The apps never run DDL, and the backend identity has no right to.
+- Agents and the apps never run DDL, and the backend identity has no right to.
 
 ## Gotchas
 
