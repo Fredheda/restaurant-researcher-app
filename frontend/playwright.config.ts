@@ -4,6 +4,7 @@ const port = process.env.E2E_PORT ?? "3917";
 const apiPort = process.env.E2E_API_PORT ?? "3918";
 const agentPort = process.env.E2E_AGENT_PORT ?? "3919";
 const ci = !!process.env.CI;
+const chromium = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 
 export default defineConfig({
   testDir: "e2e",
@@ -20,6 +21,7 @@ export default defineConfig({
     // The tests act as a signed-in user: the proxy forwards the platform's
     // sign-in header, and the fake api answers 401 without it.
     extraHTTPHeaders: { "x-ms-client-principal-id": "e2e-user" },
+    ...(chromium && { launchOptions: { executablePath: chromium } }),
   },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: [
