@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 
+from app.places.fhrs import FhrsError
 from app.places.google import PlacesError
 from app.places.models import GooglePlace, LatLng
 
@@ -67,13 +68,13 @@ class FakePlaces:
 
 
 class FakeFhrs:
-    def __init__(self, rating: int | None = 5, fail: bool = False) -> None:
+    def __init__(self, rating: int | None = 5, error: FhrsError | None = None) -> None:
         self.rating = rating
-        self.fail = fail
+        self.error = error
         self.calls: list[str] = []
 
     async def rating_for(self, name: str, postcode: str | None) -> int | None:
         self.calls.append(name)
-        if self.fail:
-            raise RuntimeError("fhrs down")
+        if self.error:
+            raise self.error
         return self.rating

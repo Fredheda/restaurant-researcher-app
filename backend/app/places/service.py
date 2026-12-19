@@ -3,7 +3,7 @@
 Order of work for `search`:
 1. A result list for the same normalised query and origin from the last
    24 hours, whose place rows are all under 30 days old, is reused: no
-   Google call.
+   Google call. A hygiene lookup that failed is tried again.
 2. Otherwise Google Text Search runs, a second time inside the area when
    only areas come back; hygiene ratings are looked up only for
    places with no fresh row.
@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from app.places.fhrs import FhrsClient
+from app.places.fhrs import FhrsClient, FhrsError
 from app.places.google import GooglePlacesClient, PlacesError
 from app.places.models import GooglePlace, LatLng
 from app.store.cache import CachedPlace, PlaceCache, StoredSearch, utcnow
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 SEARCH_MAX_AGE = timedelta(hours=24)
 PLACE_MAX_AGE = timedelta(days=30)
 OPEN_STATUS_MAX_AGE = timedelta(hours=1)
+HYGIENE_RETRY = timedelta(minutes=5)
 PHOTO_TTL = timedelta(hours=1)
 PHOTO_RETRY = timedelta(minutes=5)
 MIN_REVIEWS = 10
@@ -128,6 +129,8 @@ class SearchService:
         self._clock = clock
         self._new_id = new_id
         self._photos: dict[str, _Photo] = {}
+        self._hygiene_retry: dict[str, datetime] = {}
+        self._hygiene_paused_until: datetime | None = None
         # Recent searches of this process, so a search can be read back
         # before its background save has reached the database.
         self._recent: OrderedDict[str, tuple[StoredSearch, list[CachedPlace]]] = (
@@ -149,6 +152,8 @@ class SearchService:
         cached = await self._from_stored_search(key, now)
         if cached is None:
             cached = rank(await self._from_google(query, origin, now))
+        else:
+            cached = await self._recheck_hygiene(cached, now)
         stored = StoredSearch(
             id=self._new_id(),
             user_id=user_id,
@@ -262,20 +267,44 @@ class SearchService:
     async def _with_hygiene(
         self, place: GooglePlace, row: CachedPlace | None, now: datetime
     ) -> CachedPlace:
-        """Fresh Google data plus a hygiene rating checked in the last 30
-        days; a failed lookup leaves `hygiene_checked_at` empty, so the card
-        hides the badge and the next search tries again."""
+        rating, checked = await self._hygiene(place, row, now)
+        return CachedPlace(place, rating, now, checked)
+
+    async def _recheck_hygiene(
+        self, cached: list[CachedPlace], now: datetime
+    ) -> list[CachedPlace]:
+        found = await asyncio.gather(*(self._hygiene(c.place, c, now) for c in cached))
+        return [
+            replace(c, hygiene_rating=rating, hygiene_checked_at=checked)
+            for c, (rating, checked) in zip(cached, found)
+        ]
+
+    async def _hygiene(
+        self, place: GooglePlace, row: CachedPlace | None, now: datetime
+    ) -> tuple[int | None, datetime | None]:
+        """The rating and when it was checked. A check holds for 30 days; a
+        failed lookup keeps what the row had, and without a check time the
+        card hides the badge."""
+        rating = row.hygiene_rating if row is not None else None
         checked = row.hygiene_checked_at if row is not None else None
-        if checked is not None and row is not None and now - checked <= PLACE_MAX_AGE:
-            return CachedPlace(place, row.hygiene_rating, now, checked)
+        if checked is not None and now - checked <= PLACE_MAX_AGE:
+            return rating, checked
+        paused = self._hygiene_paused_until
+        retry = self._hygiene_retry.get(place.id)
+        if (paused and now < paused) or (retry and now < retry):
+            return rating, checked
         try:
-            rating = await asyncio.wait_for(
+            found = await asyncio.wait_for(
                 self._fhrs.rating_for(place.name, place.postcode), LOOKUP_TIMEOUT_S
             )
         except Exception as error:  # noqa: BLE001 - hygiene is decoration
-            logger.warning("hygiene lookup failed: %s", type(error).__name__)
-            return CachedPlace(place, None, now, None)
-        return CachedPlace(place, rating, now, now)
+            reason = error if isinstance(error, FhrsError) else type(error).__name__
+            logger.warning("hygiene lookup failed: %s", reason)
+            self._hygiene_retry[place.id] = now + HYGIENE_RETRY
+            if isinstance(error, FhrsError) and error.refused:
+                self._hygiene_paused_until = now + HYGIENE_RETRY
+            return rating, checked
+        return found, now
 
     async def _save(
         self, stored: StoredSearch, cached: list[CachedPlace], limit: float | None

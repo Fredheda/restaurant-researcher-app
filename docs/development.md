@@ -11,6 +11,8 @@ Run the frontend from `frontend/` and the backend from `backend/`. The header se
 
 One FastAPI codebase and image for two apps. `APP_ROLE=api` serves `/api/searches` (Google Places search with FSA hygiene ratings, cached) and its events stream; a query that Google answers only with areas is searched again as "restaurants and bars in <query>"; `APP_ROLE=agent` serves the LangGraph agent over AG-UI at `/agent/restaurant_researcher`. Both serve `/health`.
 
+A hygiene rating is kept for 30 days. A lookup the FSA refuses or that fails is logged as `hygiene lookup failed: <reason>`, never stored as "not rated", and tried again after 5 minutes by the next search that returns the place or by Refresh; after a 403 or 429 no lookup is sent for 5 minutes. The name rules are in `backend/app/places/fhrs.py`.
+
 ```bash
 cd backend
 poetry install
