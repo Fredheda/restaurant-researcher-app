@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
@@ -171,7 +171,7 @@ describe("Page bookmarks", () => {
     let attempts = 0;
     stubApi(() => {
       attempts += 1;
-      return attempts === 1 ? Response.json({}, { status: 503 }) : Response.json({ places: [kept] });
+      return attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ places: [kept] });
     });
     render(<Page />);
     await userEvent.click(await screen.findByRole("tab", { name: "Want to try" }));
@@ -225,10 +225,79 @@ describe("Page bookmarks", () => {
   });
 
   it("shows the failed load on the first view, never the empty prompt", async () => {
-    stubApi(() => Response.json({}, { status: 503 }));
+    stubApi(() => Response.json({}, { status: 500 }));
     render(<Page />);
     expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
     expect(screen.queryByText(/search for a place above/i)).toBeNull();
+  });
+
+  describe("while the database wakes", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    const WAKING = "Waking up your saved places…";
+    const asleep = () => Response.json({}, { status: 503 });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    it("says so in the line screen readers follow, then shows the list without a click", async () => {
+      let awake = false;
+      stubApi(() => (awake ? Response.json({ places: [kept] }) : asleep()));
+      render(<Page />);
+      const line = screen.getByRole("status");
+      expect(line).toHaveTextContent("Loading your saved places…");
+      await pass(0);
+      expect(line).toHaveTextContent(WAKING);
+      awake = true;
+      await pass(3_000);
+      expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
+      expect(screen.queryByText(WAKING)).toBeNull();
+    });
+
+    it("shows the error after 90 seconds, and Try again starts a new round", async () => {
+      const fetchMock = stubApi(asleep);
+      render(<Page />);
+      await pass(80_000);
+      expect(screen.getByText(WAKING)).toBeInTheDocument();
+      await pass(10_000);
+      expect(screen.getByText("Could not load your saved places.")).toBeInTheDocument();
+      const calls = fetchMock.mock.calls.length;
+      await pass(30_000);
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await pass(80_000);
+      expect(screen.getByText(WAKING)).toBeInTheDocument();
+    });
+
+    it("keeps a save tapped while waiting", async () => {
+      let awake = false;
+      stubApi((url, init) => {
+        if (url === "/api/searches") return Response.json({ id: "s1", query: "q", places: [found] });
+        if (init?.method === "POST") return Response.json({ placeId: "found-one", saved: true });
+        return awake ? Response.json({ places: [kept] }) : asleep();
+      });
+      render(<Page />);
+      await pass(0);
+      const input = screen.getByLabelText("Search places");
+      fireEvent.change(input, { target: { value: "ramen" } });
+      fireEvent.submit(input.closest("form") as HTMLFormElement);
+      await pass(0);
+      fireEvent.click(screen.getByRole("button", { name: "Save Found One to Want to try" }));
+      awake = true;
+      await pass(3_000);
+      fireEvent.click(screen.getByRole("tab", { name: "Want to try (2)" }));
+      expect(screen.getByTestId("card-found-one")).toBeInTheDocument();
+      expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
+    });
+
+    it("stops loading when the page is left", async () => {
+      const fetchMock = stubApi(asleep);
+      const { unmount } = render(<Page />);
+      await pass(3_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      unmount();
+      await pass(30_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
   });
 
   const older = {

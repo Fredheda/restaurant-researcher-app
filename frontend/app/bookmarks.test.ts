@@ -1,5 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyToggle, fetchBookmarks, mergeTaps, refreshBookmark, setBookmark } from "./bookmarks";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  applyToggle,
+  fetchBookmarks,
+  loadBookmarks,
+  mergeTaps,
+  refreshBookmark,
+  setBookmark,
+} from "./bookmarks";
 import { PLACES } from "./fixtures/places";
 
 const [a, b, c] = PLACES;
@@ -39,6 +46,64 @@ describe("fetchBookmarks", () => {
     await expect(fetchBookmarks()).rejects.toThrow("503");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ places: "x" })));
     await expect(fetchBookmarks()).rejects.toThrow("bad body");
+  });
+});
+
+describe("loadBookmarks", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const asleep = () => Response.json({}, { status: 503 });
+
+  function start(fetchMock: ReturnType<typeof vi.fn>) {
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    const onWaking = vi.fn();
+    const settled = vi.fn();
+    void loadBookmarks(controller.signal, onWaking).then(settled, settled);
+    return { controller, onWaking, settled };
+  }
+
+  it("loads again 3 seconds after a 503 and returns the list", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(asleep())
+      .mockResolvedValue(Response.json({ places: [a] }));
+    const { onWaking, settled } = start(fetchMock);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(onWaking).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith([a]);
+  });
+
+  it("waits for a slow 503 before the next load and gives up within 90 seconds", async () => {
+    const fetchMock = vi.fn(
+      () => new Promise<Response>((resolve) => setTimeout(() => resolve(asleep()), 20_000)),
+    );
+    const { settled } = start(fetchMock);
+    await vi.advanceTimersByTimeAsync(22_999);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_001);
+    expect(settled).toHaveBeenCalledWith(expect.any(Error));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ["401", () => Response.json({}, { status: 401 })],
+    ["500", () => Response.json({}, { status: 500 })],
+    ["502", () => Response.json({}, { status: 502 })],
+    ["a bad body", () => Response.json({ places: "x" })],
+    ["no network", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("fails at once on %s", async (_, answer) => {
+    const fetchMock = vi.fn(async () => answer());
+    const { onWaking, settled } = start(fetchMock);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalledWith(expect.any(Error));
+    expect(onWaking).not.toHaveBeenCalled();
   });
 });
 

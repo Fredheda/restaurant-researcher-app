@@ -31,6 +31,7 @@ export const refreshButton = (page: Page) => page.getByRole("button", { name: "R
 export const savedTab = (page: Page, count: number) =>
   page.getByRole("tab", { name: `Want to try (${count})` });
 export const anySavedTab = (page: Page) => page.getByRole("tab", { name: /^Want to try/ });
+export const savedStatusLine = (page: Page) => page.getByRole("status");
 export const openChatButton = (page: Page) => page.getByRole("button", { name: "Open chat" });
 export const closeChatButton = (page: Page) => page.getByRole("button", { name: "Close chat" });
 export const routeMap = (page: Page) => page.getByRole("img", { name: /^Route from / });

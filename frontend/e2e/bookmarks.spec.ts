@@ -6,6 +6,7 @@ import {
   detailOverlay,
   refreshButton,
   saveButton,
+  savedStatusLine,
   savedTab,
   searchInput,
 } from "./selectors";
@@ -53,6 +54,18 @@ test.describe("refreshing", () => {
     await expect(detailOverlay(page)).toContainText("Updated 5 Jan 2026");
     await refreshButton(page).click();
     await expect(detailOverlay(page)).toContainText("Updated 13 Dec 2026");
+  });
+});
+
+test.describe("while the database wakes", () => {
+  // The fake api answers this user's first load with 503.
+  test.use({ extraHTTPHeaders: { "x-ms-client-principal-id": "e2e-waking" } });
+
+  test("the saved places appear without a click", async ({ page }) => {
+    await page.request.post("/api/bookmarks", { data: { placeId: "ramen-one", saved: true } });
+    await page.goto("/");
+    await expect(savedStatusLine(page)).toHaveText("Waking up your saved places…");
+    await expect(card(page, "ramen-one")).toBeVisible();
   });
 });
 

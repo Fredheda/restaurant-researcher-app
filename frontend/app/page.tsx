@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlaceResult } from "./types";
 import { Board, type BoardTab, type SavedStatus } from "./board";
 import {
   applyToggle,
-  fetchBookmarks,
+  loadBookmarks,
   mergeTaps,
   refreshBookmark,
   setBookmark,
@@ -35,34 +35,32 @@ export default function Page() {
 
   const [savedStatus, setSavedStatus] = useState<SavedStatus>("loading");
   const tab = pickedTab ?? (savedStatus === "loaded" && saved.length === 0 ? "results" : "saved");
-  const mounted = useRef(true);
+  const [loadRound, setLoadRound] = useState(0);
   // Taps made before the list arrived, applied on top of it when it does.
   const taps = useRef(new Map<string, Tap>());
   const pending = useRef(new Set<string>());
 
-  const loadSaved = useCallback(async () => {
-    try {
-      const found = await fetchBookmarks();
-      if (!mounted.current) return;
-      setSaved(mergeTaps(found, [...taps.current.values()]));
-      taps.current.clear();
-      setSavedStatus("loaded");
-    } catch {
-      if (mounted.current) setSavedStatus("failed");
-    }
-  }, []);
-
   useEffect(() => {
-    mounted.current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadSaved() {
+      try {
+        const found = await loadBookmarks(signal, () => setSavedStatus("waking"));
+        if (signal.aborted) return;
+        setSaved(mergeTaps(found, [...taps.current.values()]));
+        taps.current.clear();
+        setSavedStatus("loaded");
+      } catch {
+        if (!signal.aborted) setSavedStatus("failed");
+      }
+    }
     void loadSaved();
-    return () => {
-      mounted.current = false;
-    };
-  }, [loadSaved]);
+    return () => controller.abort();
+  }, [loadRound]);
 
   function retryLoadSaved() {
     setSavedStatus("loading");
-    void loadSaved();
+    setLoadRound((round) => round + 1);
   }
 
   async function toggleSave(place: PlaceResult) {
