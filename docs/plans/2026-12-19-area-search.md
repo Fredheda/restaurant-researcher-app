@@ -71,7 +71,7 @@ flowchart TB
 - Modify: `backend/app/places/service.py`, `docs/development.md`
 - Test: `backend/tests/places/test_service.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `backend/tests/places/test_service.py`, add `from dataclasses import replace` to the imports and append:
 
@@ -115,12 +115,14 @@ async def test_a_stored_search_of_only_areas_is_not_reused() -> None:
     assert [c["id"] for c in result.places] == ["bar"]
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd backend && poetry run pytest tests/places/test_service.py -q`
 Expected: 2 failed (the first and the last new test); the two "is kept" cases pass, as they pin behaviour that must not change.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
+
+Built with one helper, `_only_areas`; `_is_area` had a single caller and is inlined.
 
 In `backend/app/places/service.py`, above `class SearchService`:
 
@@ -159,19 +161,19 @@ In `_from_google`, replace the `try` block with:
 
 In `docs/development.md`, after "(Google Places search with FSA hygiene ratings, cached) and its events stream" add: `; a query that Google answers only with areas is searched again as "restaurants and bars in <query>"`.
 
-- [ ] **Step 4: Run all backend checks**
+- [x] **Step 4: Run all backend checks**
 
 Run: `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend docs/development.md
 git commit -m "RR-91: search inside an area when Google returns only the area"
 ```
 
-- [ ] **Step 6: Finish**
+- [x] **Step 6: Finish**
 
 Set the spec to `Status: done (PR #<n>)`, tick this plan, commit, run `./scripts/ci-local.sh`, audit, open the PR.
 
