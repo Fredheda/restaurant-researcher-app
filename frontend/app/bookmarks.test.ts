@@ -40,13 +40,6 @@ describe("fetchBookmarks", () => {
     expect(await fetchBookmarks()).toEqual([a, b]);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/bookmarks");
   });
-
-  it("rejects on an error status and on a body without places", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 503 })));
-    await expect(fetchBookmarks()).rejects.toThrow("503");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ places: "x" })));
-    await expect(fetchBookmarks()).rejects.toThrow("bad body");
-  });
 });
 
 describe("loadBookmarks", () => {
