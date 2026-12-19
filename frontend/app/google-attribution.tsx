@@ -4,7 +4,7 @@ import type { PlaceResult } from "./types";
 function linked(href: string | null | undefined, text: ReactNode) {
   if (!href) return text;
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="underline">
+    <a href={href} target="_blank" rel="noreferrer" className="relative z-10 underline">
       {text}
     </a>
   );

@@ -63,10 +63,10 @@ export function Card({
   return (
     <div
       data-testid={`card-${place.id}`}
-      className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-hairline bg-surface"
+      className="relative isolate flex min-w-0 flex-col overflow-hidden rounded-lg border border-hairline bg-surface"
     >
       <div className="h-28 flex-shrink-0" style={photoStyle(place)} aria-hidden="true" />
-      <label className="absolute top-2 right-2 flex items-center gap-1 rounded-sm bg-surface/90 px-1.5 py-0.5 text-xs text-ink">
+      <label className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-sm bg-surface/90 px-1.5 py-0.5 text-xs text-ink">
         <input
           type="checkbox"
           checked={selected}
@@ -79,7 +79,7 @@ export function Card({
       <button
         type="button"
         onClick={() => onOpen(place.id)}
-        className="flex flex-1 flex-col gap-1.5 p-3 text-left"
+        className="flex flex-1 flex-col gap-1.5 p-3 text-left after:absolute after:inset-0"
       >
         <span className="font-display text-lg leading-tight font-semibold break-words text-ink">
           {place.name}

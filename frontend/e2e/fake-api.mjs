@@ -13,6 +13,7 @@ const place = (id, name) => ({
   id,
   name,
   source: "google",
+  photoCredit: { author: "Ann Author", authorUrl: "https://example.com/ann", mapsUrl: null },
   type: "Ramen",
   neighbourhood: "Soho",
   priceTier: "££",
