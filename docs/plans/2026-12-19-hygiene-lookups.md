@@ -83,7 +83,7 @@ The code below passed all 258 backend tests, ruff and pyright in a scratch copy 
 - Modify: `backend/app/places/fhrs.py`
 - Test: `backend/tests/places/test_fhrs.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `backend/tests/places/test_fhrs.py` the import becomes:
 
@@ -165,12 +165,12 @@ class FhrsError(Exception):
         self.refused = refused
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd backend && poetry run pytest -q tests/places/test_fhrs.py`
 Expected: 12 failed: the five matching names, "The Blue Door" and "New Loon Fung", and the five cases of `test_a_failed_lookup_raises`. The other four "another business" names pass already; they guard the new rules.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `backend/app/places/fhrs.py` the end of the module docstring becomes:
 
@@ -260,12 +260,12 @@ def _tier(google: list[str], fsa: list[str]) -> int | None:
         return pick_rating(name, postcode, establishments)
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cd backend && poetry run pytest -q tests/places/test_fhrs.py`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend
@@ -278,7 +278,7 @@ git commit -m "RR-94: report failed FSA lookups and match more names"
 - Modify: `backend/app/places/service.py`, `docs/development.md`
 - Test: `backend/tests/fakes.py`, `backend/tests/places/test_service.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `backend/tests/fakes.py`: add `from app.places.fhrs import FhrsError` before the `app.places.google` import. `FakeFhrs` becomes:
 
@@ -345,12 +345,12 @@ async def test_a_failed_recheck_keeps_the_last_known_rating() -> None:
     assert cache.places["p1"].hygiene_checked_at == aged
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd backend && poetry run pytest -q tests/places/test_service.py`
 Expected: 3 failed: the first and third test above, and the `True-1` case of the second.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `backend/app/places/service.py`:
 
@@ -437,12 +437,12 @@ In `search`:
 A hygiene rating is kept for 30 days. A lookup the FSA refuses or that fails is logged as `hygiene lookup failed: <reason>`, never stored as "not rated", and tried again after 5 minutes by the next search that returns the place or by Refresh; after a 403 or 429 no lookup is sent for 5 minutes. The name rules are in `backend/app/places/fhrs.py`.
 ```
 
-- [ ] **Step 4: Run all backend checks**
+- [x] **Step 4: Run all backend checks**
 
 Run: `cd backend && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright`
 Expected: 258 passed, then no findings.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend docs/development.md

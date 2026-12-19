@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.places import service as service_module
+from app.places.fhrs import FhrsError
 from app.places.models import LatLng
 from app.places.service import SearchError, SearchService, search_key
 from app.store.cache import CachedPlace, InMemoryPlaceCache, TimeoutCache
@@ -279,22 +280,50 @@ async def test_zero_places_is_an_empty_result() -> None:
     assert result.places == []
 
 
-async def test_hygiene_failure_leaves_the_badge_absent() -> None:
-    service, *_ = make(fhrs=FakeFhrs(fail=True))
+async def test_a_failed_hygiene_lookup_is_logged_and_retried_after_five_minutes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fhrs = FakeFhrs(error=FhrsError("FSA returned HTTP 500"))
+    service, places, _, cache, clock = make(fhrs=fhrs)
     [card] = (await service.search("ramen", None, "alice")).places
-    assert "hygieneRating" not in card
-
-
-async def test_failed_hygiene_lookup_is_retried_on_the_next_search() -> None:
-    fhrs = FakeFhrs(fail=True)
-    service, _, _, _, clock = make(fhrs=fhrs)
-    await service.search("ramen", None, "alice")
     await service.drain()
-    fhrs.fail = False
-    clock.now = T0 + timedelta(hours=25)
+    assert "hygieneRating" not in card
+    assert "hygiene lookup failed: FSA returned HTTP 500" in caplog.messages
+    fhrs.error = None
+    clock.now = T0 + timedelta(minutes=4)
+    await service.search("ramen", None, "alice")
+    assert len(fhrs.calls) == 1
+    clock.now = T0 + timedelta(minutes=5)
     [card] = (await service.search("ramen", None, "alice")).places
-    assert len(fhrs.calls) == 2
+    await service.drain()
     assert card["hygieneRating"] == 5
+    assert len(places.search_calls) == 1
+    assert cache.places["p1"].hygiene_checked_at == clock.now
+    assert cache.places["p1"].fetched_at == T0
+
+
+@pytest.mark.parametrize(("refused", "calls"), [(True, 1), (False, 2)])
+async def test_only_a_refusal_pauses_lookups_for_other_places(
+    refused: bool, calls: int
+) -> None:
+    fhrs = FakeFhrs(error=FhrsError("FSA failed", refused=refused))
+    service, places, *_ = make(fhrs=fhrs)
+    await service.search("ramen", None, "alice")
+    places.places = [gplace("p2")]
+    await service.search("pizza", None, "alice")
+    assert len(fhrs.calls) == calls
+
+
+async def test_a_failed_recheck_keeps_the_last_known_rating() -> None:
+    cache = InMemoryPlaceCache()
+    aged = T0 - timedelta(days=31)
+    cache.places = {"p1": CachedPlace(gplace("p1"), 4, aged, aged)}
+    fhrs = FakeFhrs(error=FhrsError("FSA returned HTTP 500"))
+    service, *_ = make(fhrs=fhrs, cache=cache)
+    [card] = (await service.search("ramen", None, "alice")).places
+    await service.drain()
+    assert card["hygieneRating"] == 4
+    assert cache.places["p1"].hygiene_checked_at == aged
 
 
 async def test_hygiene_no_match_is_not_rated() -> None:
