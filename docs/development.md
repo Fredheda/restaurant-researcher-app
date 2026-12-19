@@ -5,6 +5,8 @@ Run the frontend from `frontend/` and the backend from `backend/`. The header se
 ## Prerequisites
 
 - Node 26 with npm 12.2.2. The Docker image and CI both use these versions (`npm install -g npm@12.2.2`).
+- `./scripts/ci-local.sh` stops at once with another Node major or npm version; it reads both from `frontend/Dockerfile` (`scripts/lib/toolchain.sh`). With Node 22 and npm 10, `npm ci` fails with a misleading "Missing: zod@3.25.76 from lock file".
+- Cloud Claude Code sessions use the personal environment `restaurant-researcher-app`: its setup script installs these versions, Poetry, actionlint and gitleaks and allows `cdn.playwright.dev` for the browser download. The default environment has Node 22 and cannot download the browser.
 - For the backend: Python 3.13 and Poetry 2.
 
 ## Backend
@@ -89,7 +91,7 @@ npm run e2e            # Playwright (Chromium) against the production build; run
 
 A 360 px browser test (`e2e/mobile.spec.ts`) guards the phone layout.
 
-The browser tests (`frontend/e2e/`) serve `.next/standalone` laid out as the Docker image does, beside a fake api (`frontend/e2e/fake-api.mjs`, port 3918, override with `E2E_API_PORT`) and a fake agent (`frontend/e2e/fake-agent.mjs`, port 3919, override with `E2E_AGENT_PORT`), and need no network. First run: `npx playwright install chromium`. A failed run leaves a report in `frontend/playwright-report/`.
+The browser tests (`frontend/e2e/`) serve `.next/standalone` laid out as the Docker image does, beside a fake api (`frontend/e2e/fake-api.mjs`, port 3918, override with `E2E_API_PORT`) and a fake agent (`frontend/e2e/fake-agent.mjs`, port 3919, override with `E2E_AGENT_PORT`), and need no network. First run: `npx playwright install chromium`. Where that download is blocked, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed Chromium headless shell: the tests use it, and `./scripts/ci-local.sh` skips the download. A full Chrome build fails the "no errors" test, because it asks for a favicon the app does not have. A failed run leaves a report in `frontend/playwright-report/`.
 
 `./scripts/ci-local.sh` runs the deploy-script and supply-chain tests, the backend checks and all of the above in CI order (plus `actionlint` when installed) and stops at the first failure.
 
@@ -123,5 +125,5 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on every pull r
 
 1. Work on a branch (in this workspace, in your own git worktree).
 2. Run `./scripts/ci-local.sh` until it is green.
-3. Commit, push the branch and open a draft pull request (`gh pr create --draft`). When it is green locally, run `gh pr ready`: the build and the AI review (`.github/workflows/claude-review.yml`) then run on the PR.
+3. Commit, push the branch and open a draft pull request (`gh pr create --draft`). When it is green locally, run `gh pr ready`: the build and the AI review (`.github/workflows/claude-review.yml`) then run on the PR. Where `gh pr` is refused, as in cloud Claude Code sessions, use the REST API (`gh api repos/{owner}/{repo}/pulls`).
 4. After the PR is merged, the owner deploys with the **Deploy** button: see [deployment/](../deployment/README.md).
