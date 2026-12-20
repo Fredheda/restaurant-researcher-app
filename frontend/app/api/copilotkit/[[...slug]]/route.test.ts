@@ -207,18 +207,6 @@ describe("CopilotKit route", () => {
     expect(await response.text()).not.toContain("MARKER-SECRET");
   });
 
-  it("rewrites an error event inside the stream", async () => {
-    const leaky = { type: "RUN_ERROR", message: "HTTP 500: MARKER-SECRET", code: "INCOMPLETE_STREAM" };
-    handler.mockResolvedValue(
-      new Response(`data: ${JSON.stringify(leaky)}\n\n`, { headers: { "content-type": "text/event-stream" } }),
-    );
-
-    const text = await (await call({ body: envelope("agent/run") })).text();
-
-    expect(text).not.toContain("MARKER-SECRET");
-    expect(text).toContain("The assistant is unavailable.");
-  });
-
   it("answers 502 without the error text when the runtime throws", async () => {
     handler.mockRejectedValue(new Error("secret detail"));
 

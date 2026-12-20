@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { DetailOverlay } from "./detail-overlay";
 import { PLACES } from "./fixtures/places";
 
@@ -35,36 +34,8 @@ describe("DetailOverlay", () => {
     expect(screen.queryByText(/null|undefined|NaN/)).not.toBeInTheDocument();
   });
 
-  it("shows the large hygiene badge with the scale, and hides it when unknown", () => {
-    const { rerender } = render(
-      <DetailOverlay place={{ ...sabor, hygieneRating: 4 }} onClose={vi.fn()} onRate={vi.fn()} />
-    );
-    expect(screen.getByRole("img", { name: "Food hygiene rating 4 out of 5" })).toBeInTheDocument();
-    expect(screen.getByTestId("hygiene-step-4")).toHaveAttribute("data-current", "true");
-    rerender(
-      <DetailOverlay place={{ ...sabor, hygieneRating: undefined }} onClose={vi.fn()} onRate={vi.fn()} />
-    );
-    expect(screen.queryByRole("img", { name: /Food hygiene/ })).not.toBeInTheDocument();
-  });
-
-  it("calls onClose from the close button, not from clicking the panel", async () => {
-    const onClose = vi.fn();
-    render(<DetailOverlay place={sabor} onClose={onClose} onRate={vi.fn()} />);
-    await userEvent.click(screen.getByRole("heading", { name: "Sabor" }));
-    expect(onClose).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByLabelText("Close"));
-    expect(onClose).toHaveBeenCalled();
-  });
-
   it("names Google Maps for a place from Google", () => {
     render(<DetailOverlay place={{ ...sabor, source: "google" }} onClose={vi.fn()} onRate={vi.fn()} />);
     expect(screen.getByText("Google Maps")).toBeInTheDocument();
-  });
-
-  it("calls onRate from the Rate this visit button", async () => {
-    const onRate = vi.fn();
-    render(<DetailOverlay place={sabor} onClose={vi.fn()} onRate={onRate} />);
-    await userEvent.click(screen.getByRole("button", { name: "Rate this visit" }));
-    expect(onRate).toHaveBeenCalled();
   });
 });

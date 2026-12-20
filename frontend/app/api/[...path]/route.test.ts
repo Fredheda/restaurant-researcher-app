@@ -50,7 +50,7 @@ describe("API proxy", () => {
     it("sends on method, body, content-type, accept and the three principal headers, nothing else", async () => {
       fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
       await POST(
-        post("searches", JSON.stringify({ query: "ramen" }), {
+        post("searches", JSON.stringify({ query: "café ramen 🍜" }), {
           accept: "application/json",
           cookie: "AppServiceAuthSession=secret",
           authorization: "Bearer secret",
@@ -65,7 +65,7 @@ describe("API proxy", () => {
       const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe("http://api.internal:8000/api/searches");
       expect(init.method).toBe("POST");
-      expect(new TextDecoder().decode(init.body)).toBe('{"query":"ramen"}');
+      expect(new TextDecoder().decode(init.body)).toBe('{"query":"café ramen 🍜"}');
       expect(Object.fromEntries(new Headers(init.headers))).toEqual({
         "content-type": "application/json",
         accept: "application/json",
@@ -238,12 +238,6 @@ describe("API proxy", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("sends a multi-byte body on unchanged when it is under the cap", async () => {
-      fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
-      await POST(post("searches", JSON.stringify({ query: "café ramen 🍜" })), ctx("searches"));
-      expect(new TextDecoder().decode(fetchMock.mock.calls[0][1].body)).toBe('{"query":"café ramen 🍜"}');
-    });
-
     it("stops reading a chunked body that never ends, once it passes the cap", async () => {
       let pulled = 0;
       let cancelled = false;
@@ -310,11 +304,6 @@ describe("API proxy", () => {
       expect(text).toBe('{"error":"service unavailable"}');
       expect(text).not.toContain("10.0.0.4");
       expect(text).not.toContain("sk-secret-123");
-    });
-
-    it("never repeats a POST", async () => {
-      fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-      await POST(post("searches"), ctx("searches"));
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
