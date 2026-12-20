@@ -4,7 +4,7 @@
 
 - **Ticket:** RR-25
 - **Spec:** `../specs/2026-12-19-ratings.md`
-- **Status:** simplified by owner decision (2026-12-20); specialist check pending
+- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision
 - **Order:** first of two PRs. Branch from `main` after the docs PR merged. Run commands from the repo root unless they start with `cd backend`.
 
 ## TL;DR
@@ -95,7 +95,7 @@ flowchart TB
 4. **No lock hints.** The primary key and the order of the writes are enough:
    - *Two creates of one id:* the second insert waits for the first commit and then breaks the primary key. Its transaction rolls back, it answers `503`, and the browser's retry finds the visit and replaces it.
    - *Two edits:* the `UPDATE` of the visit comes before its lines change, and its row lock is held until the commit. The second edit waits there, then replaces the first one's lines. The last save wins, with its own lines only.
-   - *An edit and a delete:* the edit counts as the earlier one, or one of the two rolls back with `503` and its retry gives the right answer.
+   - *An edit and a delete:* the edit counts as the earlier one, or one of the two rolls back with `503` and its retry gives the right answer. The two can deadlock; SQL Server then ends one of them, which is that `503`.
 5. **Order of checks in `save`:** id of someone else or a missing visit on an edit (`404 not found`), then another `placeId` (`422`), then, only for a visit that does not exist yet, an unknown place (`404 unknown place`).
 6. **Refresh** asks for the saved places first and for the visit only when the place is not saved. A missing `rr.visits` therefore cannot break a saved place.
 7. **Visits and lines are read with one statement.** Two statements could pair a visit with the lines of its next version.

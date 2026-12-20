@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial
 - **Spec:** `docs/specs/2026-12-19-ratings.md`
-- **Status:** simplified by owner decision (2026-12-20); specialist check pending
+- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision
 - **Date:** 2026-12-19
 - **Diagram:** `diagrams/2026-12-19-ratings-frontend.mmd`
 - **Order:** after PR 1 (`2026-12-19-ratings-backend.md`) has merged. Branch from `main`. Run commands from the worktree root unless they say `cd frontend`.
@@ -563,10 +563,14 @@ describe("while the database wakes", () => {
 
   it("locks the delete question the same way, says that it failed and deletes on the next try", async () => {
     let silent = true;
+    let refused = false;
     const api = stubApi({
       saved: [koya],
       visits: [visit("v1", "koya", "2026-12-14")],
-      override: (call) => (call === "POST visits/delete" && silent ? silence : undefined),
+      override: (call) => {
+        if (call !== "POST visits/delete" || !silent) return undefined;
+        return refused ? Response.json({}, { status: 401 }) : silence;
+      },
     });
     render(<Page />);
     await pass(0);
@@ -582,6 +586,11 @@ describe("while the database wakes", () => {
     expect(api.count("POST visits/delete")).toBe(1);
 
     await pass(1_000);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not delete your visit. Try again.");
+    expect(tab("Been (1)")).toBeInTheDocument();
+    refused = true;
+    click("Delete");
+    await pass(0);
     expect(screen.getByRole("alert")).toHaveTextContent("Could not delete your visit. Try again.");
     expect(tab("Been (1)")).toBeInTheDocument();
     silent = false;
@@ -3163,7 +3172,7 @@ Expected: no output.
 | `moves the place from Want to try to Been ...` | the board jumping to Results when the list becomes empty; the keyboard focus lost with the card; `Keep it there` doing nothing; a star or a dish made compulsory |
 | `edits without touching Want to try, and says when the visit is gone` | an edit that takes the place off the list; a deleted visit that stays visible |
 | `rates an open place, also when it was not stored yet on the first try` | a place the agent just found that cannot be rated on a second try; `Keep it there` out of reach of the keyboard |
-| `locks the delete question the same way, ...` | a delete question locked for ever; a failed delete that looks done; a second delete |
+| `locks the delete question the same way, ...` | a delete question locked for ever; a failed or refused delete (`401` after the sign-in expired) that looks done; a second delete |
 | `closes only the form with Esc and gives the focus back` | one Esc closing form and place |
 | `offers no rating on the chat's demo places` | a rate button on a demo card |
 | `says so on Been, then shows the visits without a click` | no waking line on Been |
