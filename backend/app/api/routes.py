@@ -9,8 +9,10 @@
   newest saved first. `POST /api/bookmarks` `{placeId, saved}` saves or
   removes one place (idempotent) and returns `{placeId, saved}`; 404 for a
   place the store has never seen. Both are private to the signed-in user.
-- `POST /api/bookmarks/refresh` `{placeId}` fetches one saved place from
-  Google again and returns `{place}`; 404 unless the user has saved it.
+- `POST /api/bookmarks/refresh` `{placeId}` fetches one saved or visited place
+  from Google again and returns `{place}`; 404 unless the user has saved or
+  visited it.
+- `/api/visits` is in `app/api/visits.py`.
 """
 
 import asyncio
@@ -24,6 +26,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, StrictBool, StringConstraints
 
 from app.api.principal import principal_from_headers
+from app.api.visits import add_visit_routes
 from app.places.service import SearchError
 from app.services import Services
 from app.store.cache import utcnow
@@ -107,7 +110,7 @@ def mount_api(app: FastAPI, services: Services) -> None:
     async def list_bookmarks(principal: Principal = signed_in):
         try:
             saved = await asyncio.wait_for(
-                services.bookmarks.saved(principal.id), services.bookmark_timeout_s
+                services.bookmarks.saved(principal.id), services.store_timeout_s
             )
         except Exception as error:  # noqa: BLE001
             logger.warning("bookmarks read failed: %s", type(error).__name__)
@@ -123,13 +126,13 @@ def mount_api(app: FastAPI, services: Services) -> None:
                 await services.search.drain()
                 if not await asyncio.wait_for(
                     services.bookmarks.save(principal.id, body.placeId, utcnow()),
-                    services.bookmark_timeout_s,
+                    services.store_timeout_s,
                 ):
                     return JSONResponse({"error": "unknown place"}, status_code=404)
             else:
                 await asyncio.wait_for(
                     services.bookmarks.remove(principal.id, body.placeId),
-                    services.bookmark_timeout_s,
+                    services.store_timeout_s,
                 )
         except Exception as error:  # noqa: BLE001
             logger.warning("bookmark write failed: %s", type(error).__name__)
@@ -140,11 +143,16 @@ def mount_api(app: FastAPI, services: Services) -> None:
     async def refresh_bookmark(body: RefreshRequest, principal: Principal = signed_in):
         try:
             saved = await asyncio.wait_for(
-                services.bookmarks.saved(principal.id), services.bookmark_timeout_s
+                services.bookmarks.saved(principal.id), services.store_timeout_s
             )
             row = next(
                 (s.cached for s in saved if s.cached.place.id == body.placeId), None
             )
+            if row is None:
+                row = await asyncio.wait_for(
+                    services.visits.rated(principal.id, body.placeId),
+                    services.store_timeout_s,
+                )
             if row is None:
                 return JSONResponse({"error": "not saved"}, status_code=404)
             refreshed = await services.search.refresh(row)
@@ -167,5 +175,6 @@ def mount_api(app: FastAPI, services: Services) -> None:
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    add_visit_routes(router, services, signed_in)
     app.include_router(router)
     app.add_exception_handler(RequestValidationError, _validation_error)

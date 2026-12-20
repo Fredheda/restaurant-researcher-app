@@ -12,6 +12,7 @@ from app.services import Services
 from app.store.bookmarks import InMemoryBookmarkStore, SavedPlace
 from app.store.cache import CachedPlace, InMemoryPlaceCache, StoredSearch, utcnow
 from app.store.users import InMemoryUserStore
+from app.store.visits import InMemoryVisitStore
 from tests.fakes import FakeFhrs, FakePlaces, gplace
 
 ALICE = {"x-ms-client-principal-id": "alice-oid"}
@@ -53,10 +54,12 @@ class Harness:
         self.cache = cache or InMemoryPlaceCache()
         self.places = FakePlaces([gplace("p1"), gplace("p2", rating=4.9)])
         self.fhrs = FakeFhrs()
+        self.bookmarks = InMemoryBookmarkStore(self.cache.places)
         self.services = Services(
             search=SearchService(self.places, self.fhrs, self.cache),
             users=InMemoryUserStore(),
-            bookmarks=InMemoryBookmarkStore(self.cache.places),
+            bookmarks=self.bookmarks,
+            visits=InMemoryVisitStore(self.cache.places, self.bookmarks),
         )
         self.app = create_app("api", self.services)
 
@@ -166,7 +169,7 @@ async def test_a_request_without_a_principal_is_401(
 async def test_a_store_that_hangs_is_503_after_the_timeout() -> None:
     h = Harness()
     h.services.bookmarks = HangingBookmarks()
-    h.services.bookmark_timeout_s = 0.05
+    h.services.store_timeout_s = 0.05
     async with h.client() as c:
         listed = await c.get("/api/bookmarks", headers=ALICE)
         saved = await set_saved(c, "p1", True)
