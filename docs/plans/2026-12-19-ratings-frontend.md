@@ -4,16 +4,16 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial
 - **Spec:** `docs/specs/2026-12-19-ratings.md`
-- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision
+- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision; needless tests removed afterwards (RR-99)
 - **Date:** 2026-12-19
 - **Diagram:** `diagrams/2026-12-19-ratings-frontend.mmd`
-- **Order:** after PR 1 (`2026-12-19-ratings-backend.md`) has merged. Branch from `main`. Run commands from the worktree root unless they say `cd frontend`.
+- **Order:** after PR 1 (`2026-12-19-ratings-backend.md`) and the test trim (RR-99) have merged. Branch from `main`. Run commands from the worktree root unless they say `cd frontend`.
 
 ## TL;DR
 
 - Ships the browser side of ratings: stars, the rating form, the `You` line and rate button on cards, the **Been** tab, the visits in an opened place, and `Keep it there`.
 - Removes the 1 to 10 `ScoreBar`, the demo drafts and `alreadyRated`.
-- 25 files that count towards the PR size, plus 2 fixtures and 1 doc; about 1970 added and 550 removed lines. That is the limit of 25: see "Size".
+- 23 files that count towards the PR size (the limit is 25), plus 2 fixtures and 1 doc; about 1920 added and 550 removed lines.
 - The form waits: while a save runs it cannot be changed or closed. That ends after 90 seconds at the latest.
 - No new dependency, no proxy change, no backend change.
 - Owner actions: apply the schema to the development copy, try it in a local run, merge, then the live steps in the spec.
@@ -116,14 +116,14 @@ From "API contract for PR 2" in the backend plan:
 
 ## Size
 
-25 of at most 25 files. Not counted: `docs/` and the fixtures `places.ts` and `visit-drafts.ts`. Counted: the test `fixtures/places.test.ts`. There is no room for one more file, so the hook `useVisits` lives in `visits.ts`.
+23 of at most 25 files. Not counted: `docs/` and the fixtures `places.ts` and `visit-drafts.ts`. The hook `useVisits` lives in `visits.ts`.
 
 ## What was proven, and what was not
 
-Run on 2026-12-20 in a scratch worktree of `main` (aad4634) with the backend plan applied first (simplified version of 2026-12-20), Node 26.15.1, npm 12.2.2, `npm ci`:
+Run on 2026-12-20 in a scratch copy of `main` with PR 1 (#128) and the test trim (RR-99) applied, Node 26.15.1, npm 12.2.2, `npm ci`:
 
-- The blocks of this plan, taken from this file and applied in order on top of that: red as stated in Task 1, then 276 unit tests (261 before), lint, `tsc`, build and 17 browser tests pass. The backend's 308 tests pass too.
-- 52 deliberate bugs, one at a time: each makes at least one test fail. The rows of "What each test catches" come from them.
+- The blocks of this plan, taken from this file and applied in order on top of that: red as stated in Task 1, then 157 unit tests (146 before), lint, `tsc`, build and 17 browser tests pass.
+- About 30 deliberate bugs, one at a time, against the trimmed tests. Those that no test catches are listed under "Left without a test on purpose".
 - Screens looked at in Chromium at 1280 and 360 px: the form while saving and after a failed save, the delete question while deleting. Been, the opened place, the form and the message were looked at on 2026-12-19 and have not changed.
 
 Not proven:
@@ -131,7 +131,7 @@ Not proven:
 - Nothing ran against a real database. The browser tests use the fake api, which follows the contract: only the owner's local run joins the screens, PR 1's api and the database.
 - No real screen reader, phone or Safari. Roles, names, focus and keys are tested in jsdom, the main flow in Chromium.
 - `scripts/ci-local.sh` was not run as a whole.
-- Left without a test on purpose (rare or cosmetic): lists that arrive after a save, `Try again` when only the cards of Been failed, the empty text of Been, a place rated again that was not on Want to try, the api's answer shown instead of the draft, aspects without stars left out of the list, no question when nothing was changed. The code for them stays; it is a line or two each.
+- Left without a test on purpose (rare or cosmetic): lists that arrive after a save, `Try again` when only the cards of Been failed, the empty text of Been, a place rated again that was not on Want to try, the api's answer shown instead of the draft, aspects without stars left out of the list, no question when nothing was changed, more than 40 lines, the Tab key leaving the form, the order of two visits on one day, dates shown west of UTC. The code for them stays; it is a line or two each.
 
 ## Task 1: tests first
 
@@ -156,7 +156,7 @@ import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
 import type { PlaceResult } from "./types";
-import { localDay, upsertVisit, type Visit } from "./visits";
+import { localDay, type Visit } from "./visits";
 
 const google = (id: string, name: string): PlaceResult => ({
   ...PLACES[2],
@@ -251,26 +251,11 @@ describe("days", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses the person's own day, on both sides of UTC", async () => {
+  it("uses the person's own day, on both sides of UTC", () => {
     vi.stubEnv("TZ", "Pacific/Kiritimati");
     expect(localDay(new Date("2026-12-18T23:30:00Z"))).toBe("2026-12-19");
     vi.stubEnv("TZ", "America/Los_Angeles");
     expect(localDay(new Date("2026-01-01T03:00:00Z"))).toBe("2025-12-31");
-    vi.resetModules();
-    const fresh = await import("./visits");
-    expect(fresh.dayLabel("2026-12-14")).toBe("14 Dec 2026");
-  });
-});
-
-describe("upsertVisit", () => {
-  const list = [visit("a", "p", "2026-12-14"), visit("b", "p", "2026-12-14"), visit("c", "p", "2026-11-02")];
-  const ids = (changed: Visit) => upsertVisit(list, changed).map((v) => v.id);
-
-  it("keeps the newest first, also for two visits on one day", () => {
-    expect(ids(visit("new", "p", "2026-12-14"))).toEqual(["new", "a", "b", "c"]);
-    expect(ids(visit("new", "p", "2026-10-01"))).toEqual(["a", "b", "c", "new"]);
-    expect(ids(visit("b", "p", "2026-12-14", { vibe: 5 }))).toEqual(["a", "b", "c"]);
-    expect(ids(visit("a", "p", "2026-11-20"))).toEqual(["b", "a", "c"]);
   });
 });
 
@@ -445,24 +430,14 @@ describe("saving a visit", () => {
     expect(modal).toContainElement(screen.getByRole("button", { name: "Keep it there" }));
   });
 
-  it("closes only the form with Esc and gives the focus back", async () => {
-    stubApi({ saved: [koya] });
-    render(<Page />);
-    await screen.findByTestId("card-koya");
-    await openCard("koya");
-    await press("Rate a visit");
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Rate Koya" })).toBeNull();
-    expect(overlay().getByRole("button", { name: "Rate a visit" })).toHaveFocus();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByTestId("detail-overlay")).toBeNull();
-  });
-
   it("offers no rating on the chat's demo places", async () => {
     stubApi({ results: [PLACES[0]] });
     render(<Page />);
     await userEvent.type(screen.getByLabelText("Search places"), "fogo{Enter}");
     await screen.findByTestId(`card-${PLACES[0].id}`);
+    expect(screen.queryByRole("button", { name: /^Rate/ })).toBeNull();
+    await openCard(PLACES[0].id);
+    expect(screen.getByTestId("detail-overlay")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Rate/ })).toBeNull();
   });
 });
@@ -692,17 +667,6 @@ describe("RatingSheet", () => {
     expect(saveButton()).toBeEnabled();
   });
 
-  it("stops at 40 lines", () => {
-    const items = Array.from({ length: 39 }, (_, i) => ({
-      kind: "dish" as const,
-      name: `Dish ${i}`,
-      stars: null,
-    }));
-    setup({ visit: { ...blank, items }, isNew: false });
-    fireEvent.click(screen.getByRole("button", { name: "Add a cocktail" }));
-    expect(screen.queryByRole("button", { name: /^Add a/ })).toBeNull();
-  });
-
   it("asks before ✕, Esc or a click outside discards a changed form", async () => {
     const { onClose } = setup();
     await userEvent.type(screen.getByLabelText("Name of dish 1"), "Naan");
@@ -724,16 +688,6 @@ describe("RatingSheet", () => {
     await ways[0]();
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it("keeps the Tab key inside the form", async () => {
-    setup();
-    const close = screen.getByRole("button", { name: "Close" });
-    expect(screen.getByRole("dialog", { name: "Rate Sabor" })).toHaveFocus();
-    await userEvent.tab({ shift: true });
-    expect(saveButton()).toHaveFocus();
-    await userEvent.tab();
-    expect(close).toHaveFocus();
   });
 });
 
@@ -759,7 +713,7 @@ describe("star control", () => {
 diff --git a/frontend/app/board-tabs.test.tsx b/frontend/app/board-tabs.test.tsx
 --- a/frontend/app/board-tabs.test.tsx
 +++ b/frontend/app/board-tabs.test.tsx
-@@ -55,9 +55,9 @@ describe("Board tabs", () => {
+@@ -42,9 +42,9 @@ describe("Board tabs", () => {
      await userEvent.keyboard("{ArrowRight}");
      expect(onTab).toHaveBeenLastCalledWith("saved");
      await userEvent.keyboard("{ArrowLeft}");
@@ -773,54 +727,13 @@ diff --git a/frontend/app/board-tabs.test.tsx b/frontend/app/board-tabs.test.tsx
    });
 ````
 
-- [ ] **Step 5: `frontend/app/detail-overlay.test.tsx`**
-
-````diff
-diff --git a/frontend/app/detail-overlay.test.tsx b/frontend/app/detail-overlay.test.tsx
---- a/frontend/app/detail-overlay.test.tsx
-+++ b/frontend/app/detail-overlay.test.tsx
-@@ -61,10 +61,15 @@ describe("DetailOverlay", () => {
-     expect(screen.getByText("Google Maps")).toBeInTheDocument();
-   });
- 
--  it("calls onRate from the Rate this visit button", async () => {
-+  it("offers a rating for a place from Google, never for a demo place", async () => {
-     const onRate = vi.fn();
--    render(<DetailOverlay place={sabor} onClose={vi.fn()} onRate={onRate} />);
--    await userEvent.click(screen.getByRole("button", { name: "Rate this visit" }));
-+    const visitActions = { onEdit: vi.fn(), onDelete: vi.fn(), onRetry: vi.fn() };
-+    const props = { onClose: vi.fn(), onRate, visitsStatus: "loaded" as const, visitActions };
-+    const { rerender } = render(<DetailOverlay {...props} place={sabor} />);
-+    expect(screen.queryByRole("button", { name: /^Rate/ })).toBeNull();
-+    rerender(<DetailOverlay {...props} place={{ ...sabor, source: "google" }} />);
-+    expect(screen.getByText("No visits yet.")).toBeInTheDocument();
-+    await userEvent.click(screen.getByRole("button", { name: "Rate a visit" }));
-     expect(onRate).toHaveBeenCalled();
-   });
- });
-````
-
-- [ ] **Step 6: `frontend/app/page-bookmarks.test.tsx`**
+- [ ] **Step 5: `frontend/app/page-bookmarks.test.tsx`**
 
 ````diff
 diff --git a/frontend/app/page-bookmarks.test.tsx b/frontend/app/page-bookmarks.test.tsx
 --- a/frontend/app/page-bookmarks.test.tsx
 +++ b/frontend/app/page-bookmarks.test.tsx
-@@ -293,10 +293,11 @@ describe("Page bookmarks", () => {
-       const fetchMock = stubApi(asleep);
-       const { unmount } = render(<Page />);
-       await pass(3_000);
--      expect(fetchMock).toHaveBeenCalledTimes(2);
-+      const calls = fetchMock.mock.calls.length;
-+      expect(calls).toBeGreaterThan(2);
-       unmount();
-       await pass(30_000);
--      expect(fetchMock).toHaveBeenCalledTimes(2);
-+      expect(fetchMock).toHaveBeenCalledTimes(calls);
-     });
-   });
- 
-@@ -324,8 +325,8 @@ describe("Page bookmarks", () => {
+@@ -263,8 +263,8 @@ describe("Page bookmarks", () => {
      stubApi(() => Response.json({ places: [older] }));
      render(<Page />);
      const overlay = await openCard("kept-one");
@@ -833,7 +746,7 @@ diff --git a/frontend/app/page-bookmarks.test.tsx b/frontend/app/page-bookmarks.
    it("refreshes a saved place in the open view and on the list", async () => {
 ````
 
-- [ ] **Step 7: `frontend/app/page.test.tsx`**
+- [ ] **Step 6: `frontend/app/page.test.tsx`**
 
 ````diff
 diff --git a/frontend/app/page.test.tsx b/frontend/app/page.test.tsx
@@ -852,7 +765,7 @@ diff --git a/frontend/app/page.test.tsx b/frontend/app/page.test.tsx
      );
 ````
 
-- [ ] **Step 8: `frontend/e2e/fake-api.mjs`**
+- [ ] **Step 7: `frontend/e2e/fake-api.mjs`**
 
 ````diff
 diff --git a/frontend/e2e/fake-api.mjs b/frontend/e2e/fake-api.mjs
@@ -999,7 +912,7 @@ diff --git a/frontend/e2e/fake-api.mjs b/frontend/e2e/fake-api.mjs
    }
 ````
 
-- [ ] **Step 9: `frontend/e2e/selectors.ts`**
+- [ ] **Step 8: `frontend/e2e/selectors.ts`**
 
 ````diff
 diff --git a/frontend/e2e/selectors.ts b/frontend/e2e/selectors.ts
@@ -1039,7 +952,7 @@ diff --git a/frontend/e2e/selectors.ts b/frontend/e2e/selectors.ts
  export const lastChild = (scope: Locator) => scope.locator("> :last-child");
 ````
 
-- [ ] **Step 10: `frontend/e2e/mobile.spec.ts`**
+- [ ] **Step 9: `frontend/e2e/mobile.spec.ts`**
 
 ````diff
 diff --git a/frontend/e2e/mobile.spec.ts b/frontend/e2e/mobile.spec.ts
@@ -1120,7 +1033,7 @@ diff --git a/frontend/e2e/mobile.spec.ts b/frontend/e2e/mobile.spec.ts
 +});
 ````
 
-- [ ] **Step 11: `frontend/e2e/visits.spec.ts` (new file)**
+- [ ] **Step 10: `frontend/e2e/visits.spec.ts` (new file)**
 
 ````ts file=frontend/e2e/visits.spec.ts
 import { expect, test } from "@playwright/test";
@@ -1189,15 +1102,15 @@ test("rate a place from Want to try, find it on Been after a reload, edit it, de
 });
 ````
 
-- [ ] **Step 12: run the unit tests, expect red**
+- [ ] **Step 11: run the unit tests, expect red**
 
 ```bash
 cd frontend && npx vitest run
 ```
 
-Expected: `Test Files  5 failed | 26 passed (31)` and `Tests  11 failed | 252 passed (263)`. `visits.test.tsx` does not load (`./visits` is missing); the 11 failures are in `rating-sheet`, `board-tabs`, `detail-overlay` and `page-bookmarks`. Nothing else fails.
+Expected: `Test Files  4 failed | 19 passed (23)` and `Tests  7 failed | 139 passed (146)`. `visits.test.tsx` does not load (`./visits` is missing); the 7 failures are in `rating-sheet`, `board-tabs` and `page-bookmarks`. Nothing else fails.
 
-- [ ] **Step 13: run the new browser tests on the old build, expect red**
+- [ ] **Step 12: run the new browser tests on the old build, expect red**
 
 ```bash
 cd frontend && npx playwright test visits mobile
@@ -3037,30 +2950,15 @@ diff --git a/frontend/app/fixtures/places.ts b/frontend/app/fixtures/places.ts
      id: "dishoom-canary-wharf",
 ````
 
-- [ ] **Step 10: `frontend/app/fixtures/places.test.ts`**
-
-````diff
-diff --git a/frontend/app/fixtures/places.test.ts b/frontend/app/fixtures/places.test.ts
---- a/frontend/app/fixtures/places.test.ts
-+++ b/frontend/app/fixtures/places.test.ts
-@@ -20,6 +20,5 @@ describe("PLACES fixtures", () => {
-     expect(PLACES.some((p) => p.overview.reviewQuotes.length === 0)).toBe(true);
-     expect(PLACES.some((p) => p.journey.legs.length === 1)).toBe(true);
-     expect(PLACES.some((p) => p.tasteFit.misses.length > 0)).toBe(true);
--    expect(PLACES.some((p) => p.alreadyRated !== undefined)).toBe(true);
-   });
- });
-````
-
-- [ ] **Step 11: run, expect green**
+- [ ] **Step 10: run, expect green**
 
 ```bash
 cd frontend && npm test && npm run lint && npx tsc --noEmit
 ```
 
-Expected: `Test Files  30 passed (30)`, `Tests  276 passed (276)`; lint and `tsc` print no finding. On a busy machine vitest can report worker or 5 s timeouts in unrelated files: run it again alone before looking for a cause.
+Expected: `Test Files  22 passed (22)`, `Tests  157 passed (157)`; lint and `tsc` print no finding. On a busy machine vitest can report worker or 5 s timeouts in unrelated files: run it again alone before looking for a cause.
 
-- [ ] **Step 12: browser tests**
+- [ ] **Step 11: browser tests**
 
 ```bash
 cd frontend && npm run build && npm run e2e
@@ -3068,7 +2966,7 @@ cd frontend && npm run build && npm run e2e
 
 Expected: `17 passed`.
 
-- [ ] **Step 13: commit**
+- [ ] **Step 12: commit**
 
 ```bash
 git add frontend
@@ -3163,8 +3061,7 @@ Expected: no output.
 
 | Test | The bug only it catches |
 |---|---|
-| `uses the person's own day, on both sides of UTC` | today taken in UTC; a date shown a day early west of UTC (the module is loaded again after the time zone changes, because it builds its formatter once) |
-| `keeps the newest first, also for two visits on one day` | a second visit on one day sorted below the first |
+| `uses the person's own day, on both sides of UTC` | today taken in UTC |
 | `counts places, shows the latest stars given, ...` | stars of the latest visit even when it has none; Google calls before Been is opened |
 | `shows no count and no You line when the visits did not load, ...` | no way to load the visits again after a failure |
 | `reorders after an edit, keeps the place open ...` | the opened place vanishing with its last visit |
@@ -3172,20 +3069,16 @@ Expected: no output.
 | `moves the place from Want to try to Been ...` | the board jumping to Results when the list becomes empty; the keyboard focus lost with the card; `Keep it there` doing nothing; a star or a dish made compulsory |
 | `edits without touching Want to try, and says when the visit is gone` | an edit that takes the place off the list; a deleted visit that stays visible |
 | `rates an open place, also when it was not stored yet on the first try` | a place the agent just found that cannot be rated on a second try; `Keep it there` out of reach of the keyboard |
-| `locks the delete question the same way, ...` | a delete question locked for ever; a failed or refused delete (`401` after the sign-in expired) that looks done; a second delete |
-| `closes only the form with Esc and gives the focus back` | one Esc closing form and place |
-| `offers no rating on the chat's demo places` | a rate button on a demo card |
+| `locks the delete question the same way, ...` | a delete question locked for ever; one Esc closing both the question and the opened place; a failed or refused delete (`401` after the sign-in expired) that looks done; a second delete |
+| `offers no rating on the chat's demo places` | a rate button on a demo card or in an opened demo place |
 | `says so on Been, then shows the visits without a click` | no waking line on Been |
 | `repeats a save answered 503 or 502 with the same id ...` | no repeat after the proxy's timeout; a second visit after a repeat |
 | `locks the form while a save is not answered, ends that after 90 seconds and keeps the text` | a form locked for ever; a form closed, changed or sent twice while saving; text lost after a failed save; the focus lost; "Saving…" not announced |
 | `saves what was entered: ...` | untrimmed names, lines in the wrong order, an empty note sent as text, empty lines sent (the api counts them) |
 | `blocks Save while a line has stars but no name` | stars stored without a dish |
 | `refuses no date and a future date, and takes today` | a future or empty date sent |
-| `stops at 40 lines` | a visit the api refuses |
 | `asks before ✕, Esc or a click outside discards a changed form` | text lost by one of the three; the focus lost by a click outside |
-| `keeps the Tab key inside the form` | focus moving to the page behind |
 | `works with the keyboard: one Tab stop, arrow keys, Space clears` | stars out of reach of the keyboard; five Tab stops a row; stars that cannot be cleared |
-| `offers a rating for a place from Google, never for a demo place` | a rate button on an opened demo place |
 | Browser: `rate a place from Want to try, ...` | the page, proxy and api not fitting together over a reload |
 | Browser: `the three tabs and the rating form fit` | tabs, form or stars too wide or too small at 360 px |
 

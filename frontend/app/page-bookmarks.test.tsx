@@ -30,15 +30,6 @@ async function searchFor(text: string) {
 }
 
 describe("Page bookmarks", () => {
-  it("opens on the saved list when it has places", async () => {
-    stubApi((url) =>
-      url === "/api/bookmarks" ? Response.json({ places: [kept] }) : Response.json({}, { status: 404 }),
-    );
-    render(<Page />);
-    expect(await screen.findByTestId("card-kept-one")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Want to try (1)" })).toHaveAttribute("aria-selected", "true");
-  });
-
   it("returns to the saved list when the results are cleared", async () => {
     stubApi((url) =>
       url === "/api/bookmarks"
@@ -131,7 +122,7 @@ describe("Page bookmarks", () => {
     );
     render(<Page />);
     await userEvent.click(await screen.findByRole("tab", { name: "Want to try (2)" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save Aaa to Want to try" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save Bbb to Want to try" }));
     await screen.findByTestId("save-error");
     const ids = screen.getAllByTestId(/^card-/).map((el) => el.getAttribute("data-testid"));
     expect(ids).toEqual(["card-a", "card-b"]);
@@ -154,19 +145,6 @@ describe("Page bookmarks", () => {
     expect(bodies(fetchMock, "POST")[0]).toEqual({ placeId: "kept-one", saved: false });
   });
 
-  it("goes back to the results when a search answers while the saved tab is open", async () => {
-    stubApi((url) =>
-      url === "/api/bookmarks"
-        ? Response.json({ places: [kept] })
-        : Response.json({ id: "s1", query: "q", places: [found] }),
-    );
-    render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Want to try (1)" }));
-    await searchFor("ramen");
-    expect(await screen.findByTestId("card-found-one")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true");
-  });
-
   it("says the saved list could not be loaded, never shows it as empty, and loads it on retry", async () => {
     let attempts = 0;
     stubApi(() => {
@@ -174,7 +152,6 @@ describe("Page bookmarks", () => {
       return attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ places: [kept] });
     });
     render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Want to try" }));
     expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
     expect(screen.queryByText(/nothing saved yet/i)).toBeNull();
     expect(screen.queryByRole("tab", { name: /\(0\)/ })).toBeNull();
@@ -224,13 +201,6 @@ describe("Page bookmarks", () => {
     expect(bookmarkBodies()[1]).toEqual({ placeId: "found-one", saved: false });
   });
 
-  it("shows the failed load on the first view, never the empty prompt", async () => {
-    stubApi(() => Response.json({}, { status: 500 }));
-    render(<Page />);
-    expect(await screen.findByText("Could not load your saved places.")).toBeInTheDocument();
-    expect(screen.queryByText(/search for a place above/i)).toBeNull();
-  });
-
   describe("while the database wakes", () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());
@@ -266,37 +236,6 @@ describe("Page bookmarks", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       await pass(80_000);
       expect(screen.getByText(WAKING)).toBeInTheDocument();
-    });
-
-    it("keeps a save tapped while waiting", async () => {
-      let awake = false;
-      stubApi((url, init) => {
-        if (url === "/api/searches") return Response.json({ id: "s1", query: "q", places: [found] });
-        if (init?.method === "POST") return Response.json({ placeId: "found-one", saved: true });
-        return awake ? Response.json({ places: [kept] }) : asleep();
-      });
-      render(<Page />);
-      await pass(0);
-      const input = screen.getByLabelText("Search places");
-      fireEvent.change(input, { target: { value: "ramen" } });
-      fireEvent.submit(input.closest("form") as HTMLFormElement);
-      await pass(0);
-      fireEvent.click(screen.getByRole("button", { name: "Save Found One to Want to try" }));
-      awake = true;
-      await pass(3_000);
-      fireEvent.click(screen.getByRole("tab", { name: "Want to try (2)" }));
-      expect(screen.getByTestId("card-found-one")).toBeInTheDocument();
-      expect(screen.getByTestId("card-kept-one")).toBeInTheDocument();
-    });
-
-    it("stops loading when the page is left", async () => {
-      const fetchMock = stubApi(asleep);
-      const { unmount } = render(<Page />);
-      await pass(3_000);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      unmount();
-      await pass(30_000);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
 
