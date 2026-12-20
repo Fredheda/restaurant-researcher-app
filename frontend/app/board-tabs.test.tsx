@@ -42,9 +42,9 @@ describe("Board tabs", () => {
     await userEvent.keyboard("{ArrowRight}");
     expect(onTab).toHaveBeenLastCalledWith("saved");
     await userEvent.keyboard("{ArrowLeft}");
-    expect(onTab).toHaveBeenLastCalledWith("saved");
+    expect(onTab).toHaveBeenLastCalledWith("been");
     await userEvent.keyboard("{End}");
-    expect(onTab).toHaveBeenLastCalledWith("saved");
+    expect(onTab).toHaveBeenLastCalledWith("been");
     await userEvent.keyboard("{Home}");
     expect(onTab).toHaveBeenLastCalledWith("results");
   });

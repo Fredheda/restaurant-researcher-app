@@ -2,6 +2,8 @@ import type { PlaceResult } from "./types";
 import { HygieneBadge } from "./hygiene-badge";
 import { photoStyle, ratingBadge, routeSummary } from "./place-view";
 import { GoogleAttribution } from "./google-attribution";
+import { Stars } from "./stars";
+import { dayLabel, type Visit } from "./visits";
 
 function Shimmer({ width }: { width: string }) {
   return (
@@ -42,6 +44,24 @@ export function SaveButton({
   );
 }
 
+/** The restaurant stars of the latest visit that has them; `visits` is newest first. */
+function YouLine({ visits }: { visits: Visit[] }) {
+  const stars = visits.find((visit) => visit.restaurant !== null)?.restaurant ?? null;
+  const count = visits.length === 1 ? "1 visit" : `${visits.length} visits`;
+  return (
+    <p
+      data-testid="you-line"
+      className="flex flex-wrap items-baseline gap-x-2 px-3 pb-2 text-[13px] text-ink"
+    >
+      <span className="font-bold text-forest">You</span>
+      {stars === null ? <span>no stars yet</span> : <Stars value={stars} />}
+      <span>
+        {count}, last {dayLabel(visits[0].visitedOn)}
+      </span>
+    </p>
+  );
+}
+
 export function Card({
   place,
   selected,
@@ -49,6 +69,8 @@ export function Card({
   onOpen,
   saved = false,
   onToggleSave,
+  visits = [],
+  onRate,
 }: {
   place: PlaceResult;
   selected: boolean;
@@ -56,7 +78,10 @@ export function Card({
   onOpen: (id: string) => void;
   saved?: boolean;
   onToggleSave?: (place: PlaceResult) => void;
+  visits?: Visit[];
+  onRate?: (place: PlaceResult) => void;
 }) {
+  const rateText = visits.length > 0 ? "Rate another visit" : "Rate a visit";
   const stars = ratingBadge(place.overview);
   const route = routeSummary(place.journey);
 
@@ -87,7 +112,7 @@ export function Card({
         <span className="flex flex-wrap items-center gap-1.5 text-xs">
           {stars && (
             <span className="rounded-sm bg-star-bg px-1.5 py-0.5 font-semibold text-star-fg">
-              {stars}
+              Google <span>{stars}</span>
             </span>
           )}
           <HygieneBadge rating={place.hygieneRating} />
@@ -123,6 +148,17 @@ export function Card({
       </button>
       {place.source === "google" && (
         <GoogleAttribution credit={place.photoCredit} className="px-3 pb-2" />
+      )}
+      {visits.length > 0 && <YouLine visits={visits} />}
+      {onRate && place.source === "google" && (
+        <button
+          type="button"
+          aria-label={`${rateText} to ${place.name}`}
+          onClick={() => onRate(place)}
+          className="relative z-10 mx-3 mb-3 self-start rounded-sm border border-hairline bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink"
+        >
+          {rateText}
+        </button>
       )}
       {onToggleSave && (
         <SaveButton

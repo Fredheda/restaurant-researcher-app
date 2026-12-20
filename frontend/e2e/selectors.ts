@@ -35,9 +35,28 @@ export const savedStatusLine = (page: Page) => page.getByRole("status");
 export const openChatButton = (page: Page) => page.getByRole("button", { name: "Open chat" });
 export const closeChatButton = (page: Page) => page.getByRole("button", { name: "Close chat" });
 export const routeMap = (page: Page) => page.getByRole("img", { name: /^Route from / });
-export const rateButton = (page: Page) => page.getByRole("button", { name: "Rate this visit" });
-export const ratingSheet = (page: Page) => page.getByRole("dialog", { name: /^Rate / });
-export const detailOverlay =(page: Page) => page.getByTestId("detail-overlay");
+export const beenTab = (page: Page, count: number) =>
+  page.getByRole("tab", { name: `Been (${count})` });
+export const boardTabs = (page: Page) => page.getByRole("tab");
+export const youLine = (page: Page, id: string) => card(page, id).getByTestId("you-line");
+export const rateButton = (page: Page, placeName: string) =>
+  page.getByRole("button", { name: new RegExp(`^Rate (a|another) visit to ${placeName}$`) });
+export const editVisitButton = (page: Page) => page.getByRole("button", { name: /^Edit visit on/ });
+export const deleteVisitButton = (page: Page) =>
+  page.getByRole("button", { name: /^Delete visit on/ });
+export const deleteQuestion = (page: Page) =>
+  page.getByRole("alertdialog", { name: "Delete this visit? This cannot be undone." });
+export const confirmDelete = (page: Page) =>
+  deleteQuestion(page).getByRole("button", { name: "Delete" });
+export const ratingSheet = (page: Page) =>
+  page.getByRole("dialog", { name: /^(Rate|Edit your visit to) / });
+export const star = (page: Page, group: string, name: string) =>
+  page.getByRole("radiogroup", { name: group }).getByRole("radio", { name });
+export const dishName = (page: Page) => page.getByLabel("Name of dish 1");
+export const addDishButton = (page: Page) => page.getByRole("button", { name: "Add a dish" });
+export const visitNote = (page: Page) => page.getByLabel(/^Note/);
+export const saveVisitButton = (page: Page) => page.getByRole("button", { name: "Save visit" });
+export const detailOverlay = (page: Page) => page.getByTestId("detail-overlay");
 export const comparePanel = (page: Page) => page.getByTestId("compare-panel");
 export const closeButton = (scope: Locator) => scope.getByRole("button", { name: "Close" });
 export const lastChild = (scope: Locator) => scope.locator("> :last-child");

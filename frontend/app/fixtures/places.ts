@@ -191,10 +191,6 @@ export const PLACES: FullPlace[] = [
         },
       ],
     },
-    alreadyRated: {
-      avgRating: 6.8,
-      notes: "Visited Mar 2026 — excellent pasta, deducted for noise and the no-bookings queue.",
-    },
   },
   {
     id: "dishoom-canary-wharf",

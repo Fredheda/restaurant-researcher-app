@@ -3,7 +3,10 @@ import type { PlaceResult } from "./types";
 const WAKE_RETRY_MS = 3_000;
 const WAKE_LIMIT_MS = 90_000;
 
-class Unavailable extends Error {}
+/** Worth another try: the api answered 503, which it does while the database wakes. */
+export class Unavailable extends Error {}
+
+export type LoadStatus = "loading" | "waking" | "failed" | "loaded";
 
 export async function fetchBookmarks(signal?: AbortSignal): Promise<PlaceResult[]> {
   const response = await fetch("/api/bookmarks", { signal });
@@ -15,23 +18,40 @@ export async function fetchBookmarks(signal?: AbortSignal): Promise<PlaceResult[
 }
 
 /** The api answers 503 while a sleeping database wakes, which takes up to
- * about a minute, so only that status is tried again. */
-export async function loadBookmarks(
+ * about a minute, so only `Unavailable` is tried again. */
+export async function untilAwake<T>(
+  run: () => Promise<T>,
   signal: AbortSignal,
-  onWaking: () => void,
-): Promise<PlaceResult[]> {
+  onWaking?: () => void,
+): Promise<T> {
   const deadline = Date.now() + WAKE_LIMIT_MS;
   for (;;) {
     try {
-      return await fetchBookmarks(signal);
+      return await run();
     } catch (error) {
       const retry = error instanceof Unavailable && Date.now() + WAKE_RETRY_MS < deadline;
       if (!retry || signal.aborted) throw error;
     }
-    onWaking();
+    onWaking?.();
     await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_MS));
     signal.throwIfAborted();
   }
+}
+
+/** For saves and deletes, which lock their window: ends after 90 seconds, also
+ * when a request is never answered. */
+export async function writeUntilAwake<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), WAKE_LIMIT_MS);
+  try {
+    return await untilAwake(() => run(limit.signal), limit.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function loadBookmarks(signal: AbortSignal, onWaking: () => void): Promise<PlaceResult[]> {
+  return untilAwake(() => fetchBookmarks(signal), signal, onWaking);
 }
 
 export async function setBookmark(placeId: string, saved: boolean): Promise<void> {

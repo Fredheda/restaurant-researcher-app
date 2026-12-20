@@ -56,11 +56,6 @@ export type PlaceResult = {
   };
 
   journey?: Journey;
-
-  alreadyRated?: {
-    avgRating: number;
-    notes: string;
-  };
 };
 
 export type Journey = {
