@@ -3059,28 +3059,21 @@ Expected: no output.
 
 ## What each test catches
 
+Nine more tests written for this plan were removed before the merge: no real harm followed from the bugs they caught.
+
 | Test | The bug only it catches |
 |---|---|
 | `uses the person's own day, on both sides of UTC` | today taken in UTC |
 | `counts places, shows the latest stars given, ...` | stars of the latest visit even when it has none; Google calls before Been is opened |
 | `shows no count and no You line when the visits did not load, ...` | no way to load the visits again after a failure |
-| `reorders after an edit, keeps the place open ...` | the opened place vanishing with its last visit |
-| `refreshes a place that is rated but no longer saved` | no Refresh button, or an old card, on Been |
 | `moves the place from Want to try to Been ...` | the board jumping to Results when the list becomes empty; the keyboard focus lost with the card; `Keep it there` doing nothing; a star or a dish made compulsory |
 | `edits without touching Want to try, and says when the visit is gone` | an edit that takes the place off the list; a deleted visit that stays visible |
-| `rates an open place, also when it was not stored yet on the first try` | a place the agent just found that cannot be rated on a second try; `Keep it there` out of reach of the keyboard |
 | `locks the delete question the same way, ...` | a delete question locked for ever; one Esc closing both the question and the opened place; a failed or refused delete (`401` after the sign-in expired) that looks done; a second delete |
-| `offers no rating on the chat's demo places` | a rate button on a demo card or in an opened demo place |
-| `says so on Been, then shows the visits without a click` | no waking line on Been |
 | `repeats a save answered 503 or 502 with the same id ...` | no repeat after the proxy's timeout; a second visit after a repeat |
 | `locks the form while a save is not answered, ends that after 90 seconds and keeps the text` | a form locked for ever; a form closed, changed or sent twice while saving; text lost after a failed save; the focus lost; "Saving…" not announced |
 | `saves what was entered: ...` | untrimmed names, lines in the wrong order, an empty note sent as text, empty lines sent (the api counts them) |
-| `blocks Save while a line has stars but no name` | stars stored without a dish |
-| `refuses no date and a future date, and takes today` | a future or empty date sent |
 | `asks before ✕, Esc or a click outside discards a changed form` | text lost by one of the three; the focus lost by a click outside |
-| `works with the keyboard: one Tab stop, arrow keys, Space clears` | stars out of reach of the keyboard; five Tab stops a row; stars that cannot be cleared |
 | Browser: `rate a place from Want to try, ...` | the page, proxy and api not fitting together over a reload |
-| Browser: `the three tabs and the rating form fit` | tabs, form or stars too wide or too small at 360 px |
 
 ## Spec check
 

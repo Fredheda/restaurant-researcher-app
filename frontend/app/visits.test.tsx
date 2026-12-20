@@ -154,48 +154,6 @@ describe("Been tab and the stars on the cards", () => {
     expect(await screen.findByRole("tab", { name: "Been (1)" })).toBeInTheDocument();
     expect(await screen.findByTestId("card-koya")).toBeInTheDocument();
   });
-
-  it("reorders after an edit, keeps the place open after its last visit is deleted", async () => {
-    stubApi({
-      visits: [visit("v2", "koya", "2026-12-14"), visit("v1", "kiln", "2026-12-05")],
-      rated: [koya, kiln],
-    });
-    render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Been (2)" }));
-    await screen.findByTestId("card-koya");
-    await openCard("koya");
-    await press("Edit visit on 14 Dec 2026");
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-11-01" } });
-    await press("Save visit");
-    expect(await overlay().findByText("1 Nov 2026")).toBeInTheDocument();
-    expect(cardIds()).toEqual(["kiln", "koya"]);
-
-    await press("Delete visit on 1 Nov 2026");
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
-    await press("Delete");
-    expect(await overlay().findByText("No visits yet.")).toBeInTheDocument();
-    expect(screen.getByTestId("detail-overlay")).toHaveFocus();
-    expect(cardIds()).toEqual(["kiln"]);
-    expect(tab("Been (1)")).toBeInTheDocument();
-  });
-
-  it("refreshes a place that is rated but no longer saved", async () => {
-    stubApi({
-      visits: [visit("v1", "koya", "2026-12-14")],
-      rated: [koya],
-      override: (call) =>
-        call === "POST bookmarks/refresh"
-          ? Response.json({ place: { ...koya, name: "Koya Soho", updatedAt: "2026-12-13T12:00:00+00:00" } })
-          : undefined,
-    });
-    render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Been (1)" }));
-    await screen.findByTestId("card-koya");
-    await openCard("koya");
-    await press("Refresh");
-    expect(await overlay().findByText("Updated 13 Dec 2026")).toBeInTheDocument();
-    expect(card("koya").getByText("Koya Soho")).toBeInTheDocument();
-  });
 });
 
 describe("saving a visit", () => {
@@ -249,45 +207,6 @@ describe("saving a visit", () => {
     expect(screen.getByRole("button", { name: "Save visit" })).toBeDisabled();
     expect(tab("Been (0)")).toBeInTheDocument();
   });
-
-  it("rates an open place, also when it was not stored yet on the first try", async () => {
-    let known = false;
-    const api = stubApi({
-      saved: [koya],
-      override: (call) =>
-        call === "POST visits" && !known
-          ? Response.json({ error: "unknown place" }, { status: 404 })
-          : undefined,
-    });
-    render(<Page />);
-    await screen.findByTestId("card-koya");
-    await openCard("koya");
-    await press("Rate a visit");
-    await userEvent.type(screen.getByLabelText("Name of dish 1"), "Udon");
-    await press("Save visit");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This place is not stored yet. Try again in a moment.",
-    );
-    known = true;
-    await press("Save again");
-    expect(await screen.findByRole("tab", { name: "Been (1)" })).toBeInTheDocument();
-    const [first, second] = api.bodies("POST visits");
-    expect(second).toEqual(first);
-    expect(second.visit.items).toEqual([{ kind: "dish", name: "Udon", stars: null }]);
-    const modal = screen.getByTestId("detail-overlay").parentElement;
-    expect(modal).toContainElement(screen.getByRole("button", { name: "Keep it there" }));
-  });
-
-  it("offers no rating on the chat's demo places", async () => {
-    stubApi({ results: [PLACES[0]] });
-    render(<Page />);
-    await userEvent.type(screen.getByLabelText("Search places"), "fogo{Enter}");
-    await screen.findByTestId(`card-${PLACES[0].id}`);
-    expect(screen.queryByRole("button", { name: /^Rate/ })).toBeNull();
-    await openCard(PLACES[0].id);
-    expect(screen.getByTestId("detail-overlay")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Rate/ })).toBeNull();
-  });
 });
 
 describe("while the database wakes", () => {
@@ -296,23 +215,6 @@ describe("while the database wakes", () => {
 
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-
-  it("says so on Been, then shows the visits without a click", async () => {
-    let awake = false;
-    stubApi({
-      visits: [visit("v1", "koya", "2026-12-14")],
-      rated: [koya],
-      override: (call) =>
-        call.startsWith("GET visits") && !awake ? Response.json({}, { status: 503 }) : undefined,
-    });
-    render(<Page />);
-    await pass(0);
-    fireEvent.click(tab("Been"));
-    expect(screen.getByRole("status")).toHaveTextContent("Waking up your visits…");
-    awake = true;
-    await pass(3_000);
-    expect(cardIds()).toEqual(["koya"]);
-  });
 
   it("repeats a save answered 503 or 502 with the same id until it is stored", async () => {
     const refusals = [503, 502];

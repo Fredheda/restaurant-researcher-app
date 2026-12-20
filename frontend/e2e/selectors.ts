@@ -37,7 +37,6 @@ export const closeChatButton = (page: Page) => page.getByRole("button", { name: 
 export const routeMap = (page: Page) => page.getByRole("img", { name: /^Route from / });
 export const beenTab = (page: Page, count: number) =>
   page.getByRole("tab", { name: `Been (${count})` });
-export const boardTabs = (page: Page) => page.getByRole("tab");
 export const youLine = (page: Page, id: string) => card(page, id).getByTestId("you-line");
 export const rateButton = (page: Page, placeName: string) =>
   page.getByRole("button", { name: new RegExp(`^Rate (a|another) visit to ${placeName}$`) });
@@ -53,7 +52,6 @@ export const ratingSheet = (page: Page) =>
 export const star = (page: Page, group: string, name: string) =>
   page.getByRole("radiogroup", { name: group }).getByRole("radio", { name });
 export const dishName = (page: Page) => page.getByLabel("Name of dish 1");
-export const addDishButton = (page: Page) => page.getByRole("button", { name: "Add a dish" });
 export const visitNote = (page: Page) => page.getByLabel(/^Note/);
 export const saveVisitButton = (page: Page) => page.getByRole("button", { name: "Save visit" });
 export const detailOverlay = (page: Page) => page.getByTestId("detail-overlay");

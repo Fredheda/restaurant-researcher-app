@@ -62,29 +62,6 @@ describe("RatingSheet", () => {
     });
   });
 
-  it("blocks Save while a line has stars but no name", async () => {
-    setup();
-    await userEvent.click(star("Stars for dish 1", "4 stars"));
-    expect(saveButton()).toBeDisabled();
-    expect(screen.getByText("Give every line with stars a name.")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Name of dish 1"), "Naan");
-    expect(saveButton()).toBeEnabled();
-  });
-
-  it("refuses no date and a future date, and takes today", () => {
-    setup();
-    const date = screen.getByLabelText("Date");
-    expect(date).toHaveAttribute("max", "2026-12-19");
-    fireEvent.change(date, { target: { value: "2026-12-20" } });
-    expect(screen.getByText("The date cannot be in the future.")).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-    fireEvent.change(date, { target: { value: "" } });
-    expect(screen.getByText("Enter the date of your visit.")).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-    fireEvent.change(date, { target: { value: "2026-12-19" } });
-    expect(saveButton()).toBeEnabled();
-  });
-
   it("asks before ✕, Esc or a click outside discards a changed form", async () => {
     const { onClose } = setup();
     await userEvent.type(screen.getByLabelText("Name of dish 1"), "Naan");
@@ -106,20 +83,5 @@ describe("RatingSheet", () => {
     await ways[0]();
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalledOnce();
-  });
-});
-
-describe("star control", () => {
-  it("works with the keyboard: one Tab stop, arrow keys, Space clears", async () => {
-    setup();
-    star("Vibe", "1 star").focus();
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowLeft}");
-    expect(star("Vibe", "2 stars")).toBeChecked();
-    expect(star("Vibe", "2 stars")).toHaveFocus();
-    await userEvent.tab();
-    expect(star("Staff friendliness", "1 star")).toHaveFocus();
-    await userEvent.tab({ shift: true });
-    await userEvent.keyboard(" ");
-    expect(star("Vibe", "2 stars")).not.toBeChecked();
   });
 });

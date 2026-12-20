@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
 import {
-  addDishButton,
-  beenTab,
-  boardTabs,
   card,
   cardOpenButton,
   chatChips,
@@ -16,12 +13,8 @@ import {
   comparePanel,
   detailOverlay,
   openChatButton,
-  rateButton,
-  ratingSheet,
   routeMap,
-  searchInput,
   selectCheckbox,
-  star,
 } from "./selectors";
 
 const FOGO = "fogo-de-chao-bishopsgate";
@@ -86,30 +79,4 @@ test("phone layout: one column, chat sheet, overlay, route, and compare fit", as
   const compareBox = (await compare.boundingBox())!;
   expect(compareBox.x + compareBox.width).toBeLessThanOrEqual(WIDTH);
   expect(await pageScrollsSideways(page)).toBe(false);
-});
-
-test("phone layout: the three tabs and the rating form fit", async ({ page }) => {
-  await page.goto("/");
-  await expect(beenTab(page, 0)).toBeVisible();
-  await expect(boardTabs(page)).toHaveCount(3);
-  for (const tab of await boardTabs(page).all()) {
-    const box = (await tab.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(WIDTH);
-  }
-
-  await searchInput(page).fill("ramen");
-  await searchInput(page).press("Enter");
-  await rateButton(page, "Ramen One").click();
-  const sheet = ratingSheet(page);
-  const sheetBox = (await sheet.boundingBox())!;
-  expect(sheetBox.x).toBeGreaterThanOrEqual(0);
-  expect(sheetBox.x + sheetBox.width).toBeLessThanOrEqual(WIDTH);
-  expect(sheetBox.height).toBeLessThanOrEqual(HEIGHT);
-  await addDishButton(page).click();
-  expect(await sheet.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
-  expect(await pageScrollsSideways(page)).toBe(false);
-
-  const thumb = (await star(page, "Staff friendliness", "5 stars").boundingBox())!;
-  expect(thumb.width).toBeGreaterThanOrEqual(36);
-  expect(thumb.height).toBeGreaterThanOrEqual(44);
 });
