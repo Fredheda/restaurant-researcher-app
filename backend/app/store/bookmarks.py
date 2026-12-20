@@ -5,16 +5,13 @@ comes from the shared place rows (`rr.places`), so whatever later enriches a
 place shows on the saved list as well.
 """
 
-import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol
 
 from app.store.cache import PLACE_COLUMNS, CachedPlace, row_to_place
-from app.store.database import Connect
-
-T = TypeVar("T")
+from app.store.database import Connect, run_transaction
 
 
 @dataclass(frozen=True)
@@ -58,22 +55,17 @@ class InMemoryBookmarkStore:
         self._saved.pop((user_id, place_id), None)
 
 
+def delete_bookmark(cur: Any, schema: str, user_id: str, place_id: str) -> None:
+    cur.execute(
+        f"DELETE FROM {schema}.bookmarks WHERE user_id = ? AND place_id = ?",
+        (user_id, place_id),
+    )
+
+
 class SqlBookmarkStore:
     def __init__(self, connect: Connect, schema: str) -> None:
         self._connect = connect
         self._schema = schema
-
-    async def _run(self, work: Callable[[Any], T]) -> T:
-        def job() -> T:
-            conn: Any = self._connect()
-            try:
-                result = work(conn.cursor())
-                conn.commit()
-                return result
-            finally:
-                conn.close()
-
-        return await asyncio.to_thread(job)
 
     async def saved(self, user_id: str) -> list[SavedPlace]:
         def work(cur: Any) -> list[SavedPlace]:
@@ -89,7 +81,7 @@ class SqlBookmarkStore:
                 for row in cur.fetchall()
             ]
 
-        return await self._run(work)
+        return await run_transaction(self._connect, work)
 
     async def save(self, user_id: str, place_id: str, now: datetime) -> bool:
         stamp = now.replace(tzinfo=None)
@@ -110,14 +102,10 @@ class SqlBookmarkStore:
             )
             return True
 
-        return await self._run(work)
+        return await run_transaction(self._connect, work)
 
     async def remove(self, user_id: str, place_id: str) -> None:
-        def work(cur: Any) -> None:
-            cur.execute(
-                f"DELETE FROM {self._schema}.bookmarks"
-                " WHERE user_id = ? AND place_id = ?",
-                (user_id, place_id),
-            )
-
-        await self._run(work)
+        await run_transaction(
+            self._connect,
+            lambda cur: delete_bookmark(cur, self._schema, user_id, place_id),
+        )

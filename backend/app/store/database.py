@@ -8,14 +8,17 @@ A paused serverless database resumes on the first connect and fails that
 attempt while it does, so `make_connect` retries the connect (never a query).
 """
 
+import asyncio
 import logging
+import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypeVar
 
 logger = logging.getLogger(__name__)
 
 Connect = Callable[[], Any]
+T = TypeVar("T")
 
 LIVE_SCHEMA = "rr"
 # Local runs only. The deployed apps' identity has no grant on it.
@@ -90,3 +93,30 @@ def make_connect(
         return mssql_python.connect(conn_str)
 
     return with_retry(connect, is_transient_connect_error, sleep)
+
+
+async def run_transaction(
+    connect: Connect, work: Callable[[Any], T], undo_if_cancelled: bool = False
+) -> T:
+    """`work(cursor)` in one transaction, in a thread because the driver is
+    synchronous. Closing without a commit rolls back. A cancelled wait does not
+    stop the thread: with `undo_if_cancelled` it then rolls back, else it still
+    commits."""
+    cancelled = threading.Event()
+
+    def job() -> T:
+        conn = connect()
+        try:
+            result = work(conn.cursor())
+            if undo_if_cancelled and cancelled.is_set():
+                raise TimeoutError("given up before the commit")
+            conn.commit()
+            return result
+        finally:
+            conn.close()
+
+    try:
+        return await asyncio.to_thread(job)
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise

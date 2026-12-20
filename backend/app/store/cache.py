@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, TypeVar
 
 from app.places.models import GooglePlace
-from app.store.database import Connect
+from app.store.database import Connect, run_transaction
 
 logger = logging.getLogger(__name__)
 
@@ -179,8 +179,6 @@ class TimeoutCache:
         await self._inner.save_place(cached)
 
 
-# The SQL driver is synchronous, so every call runs in a thread.
-
 PLACE_COLUMNS = (
     "id, name, address, postcode, neighbourhood, lat, lng, rating, review_count,"
     " price_tier, open_now, photo_ref, type_label, types, hygiene_rating, fetched_at,"
@@ -224,18 +222,6 @@ class SqlPlaceCache:
         self._connect = connect
         self._schema = schema
 
-    async def _run(self, work: Callable[[Any], T]) -> T:
-        def job() -> T:
-            conn = self._connect()
-            try:
-                result = work(conn.cursor())
-                conn.commit()
-                return result
-            finally:
-                conn.close()
-
-        return await asyncio.to_thread(job)
-
     async def get_places(self, ids: Sequence[str]) -> dict[str, CachedPlace]:
         if not ids:
             return {}
@@ -249,7 +235,7 @@ class SqlPlaceCache:
             )
             return {row[0]: row_to_place(row) for row in cur.fetchall()}
 
-        return await self._run(work)
+        return await run_transaction(self._connect, work)
 
     def _search(self, cur: Any, row: Sequence[Any] | None) -> StoredSearch | None:
         if row is None:
@@ -284,7 +270,7 @@ class SqlPlaceCache:
             )
             return self._search(cur, cur.fetchone())
 
-        return await self._run(work)
+        return await run_transaction(self._connect, work)
 
     async def get_search_by_id(
         self, search_id: str, user_id: str
@@ -297,7 +283,7 @@ class SqlPlaceCache:
             )
             return self._search(cur, cur.fetchone())
 
-        return await self._run(work)
+        return await run_transaction(self._connect, work)
 
     def _upsert_place(self, cur: Any, cached: CachedPlace) -> None:
         p = cached.place
@@ -341,7 +327,9 @@ class SqlPlaceCache:
         )
 
     async def save_place(self, cached: CachedPlace) -> None:
-        await self._run(lambda cur: self._upsert_place(cur, cached))
+        await run_transaction(
+            self._connect, lambda cur: self._upsert_place(cur, cached)
+        )
 
     async def save(self, search: StoredSearch, places: Sequence[CachedPlace]) -> None:
         def work(cur: Any) -> None:
@@ -370,4 +358,4 @@ class SqlPlaceCache:
                     (search.id, place_id, rank),
                 )
 
-        await self._run(work)
+        await run_transaction(self._connect, work)
