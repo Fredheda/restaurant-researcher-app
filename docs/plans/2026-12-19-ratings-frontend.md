@@ -3059,7 +3059,7 @@ Expected: no output.
 
 ## What each test catches
 
-Nine more tests written for this plan were removed before the merge: no real harm followed from the bugs they caught.
+Eight more tests written for this plan were removed before the merge: no real harm followed from the bugs they caught.
 
 | Test | The bug only it catches |
 |---|---|
@@ -3069,6 +3069,7 @@ Nine more tests written for this plan were removed before the merge: no real har
 | `moves the place from Want to try to Been ...` | the board jumping to Results when the list becomes empty; the keyboard focus lost with the card; `Keep it there` doing nothing; a star or a dish made compulsory |
 | `edits without touching Want to try, and says when the visit is gone` | an edit that takes the place off the list; a deleted visit that stays visible |
 | `locks the delete question the same way, ...` | a delete question locked for ever; one Esc closing both the question and the opened place; a failed or refused delete (`401` after the sign-in expired) that looks done; a second delete |
+| `says so on Been, then shows the visits without a click` | no waking line on Been |
 | `repeats a save answered 503 or 502 with the same id ...` | no repeat after the proxy's timeout; a second visit after a repeat |
 | `locks the form while a save is not answered, ends that after 90 seconds and keeps the text` | a form locked for ever; a form closed, changed or sent twice while saving; text lost after a failed save; the focus lost; "Saving…" not announced |
 | `saves what was entered: ...` | untrimmed names, lines in the wrong order, an empty note sent as text, empty lines sent (the api counts them) |

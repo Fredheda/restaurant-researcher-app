@@ -216,6 +216,23 @@ describe("while the database wakes", () => {
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
+  it("says so on Been, then shows the visits without a click", async () => {
+    let awake = false;
+    stubApi({
+      visits: [visit("v1", "koya", "2026-12-14")],
+      rated: [koya],
+      override: (call) =>
+        call.startsWith("GET visits") && !awake ? Response.json({}, { status: 503 }) : undefined,
+    });
+    render(<Page />);
+    await pass(0);
+    fireEvent.click(tab("Been"));
+    expect(screen.getByRole("status")).toHaveTextContent("Waking up your visits…");
+    awake = true;
+    await pass(3_000);
+    expect(cardIds()).toEqual(["koya"]);
+  });
+
   it("repeats a save answered 503 or 502 with the same id until it is stored", async () => {
     const refusals = [503, 502];
     const api = stubApi({
