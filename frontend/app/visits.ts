@@ -39,10 +39,10 @@ async function listFrom<T>(path: string, field: string, signal: AbortSignal): Pr
   return list as T[];
 }
 
-export const fetchVisits = (signal: AbortSignal) =>
+const fetchVisits = (signal: AbortSignal) =>
   listFrom<Visit>("/api/visits", "visits", signal);
 
-export const fetchRatedPlaces = (signal: AbortSignal) =>
+const fetchRatedPlaces = (signal: AbortSignal) =>
   listFrom<PlaceResult>("/api/visits/places", "places", signal);
 
 async function post(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
@@ -60,7 +60,7 @@ async function post(path: string, body: unknown, signal: AbortSignal): Promise<R
 }
 
 /** Returns the api's version of the visit: texts trimmed, empty lines dropped. */
-export async function postVisit(
+async function postVisit(
   visit: Visit,
   isNew: boolean,
   signal: AbortSignal,
@@ -77,14 +77,14 @@ export async function postVisit(
   return body.visit;
 }
 
-export async function postVisitDelete(id: string, signal: AbortSignal): Promise<void> {
+async function postVisitDelete(id: string, signal: AbortSignal): Promise<void> {
   const response = await post("/api/visits/delete", { id }, signal);
   if (!response.ok) throw new Error(`visit delete failed: ${response.status}`);
 }
 
 /** Puts a saved visit into a newest-first list. Visits carry no creation time,
  * so a new one goes before the others of its day. */
-export function upsertVisit(list: Visit[], visit: Visit): Visit[] {
+function upsertVisit(list: Visit[], visit: Visit): Visit[] {
   const known = list.some((v) => v.id === visit.id);
   const next = known ? list.map((v) => (v.id === visit.id ? visit : v)) : [visit, ...list];
   return next.sort((a, b) => b.visitedOn.localeCompare(a.visitedOn));

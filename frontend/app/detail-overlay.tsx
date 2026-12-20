@@ -138,11 +138,11 @@ export function DetailOverlay({
 
         {visitActions && place.source === "google" && (
           <VisitHistory
-              visits={visits}
-              status={visitsStatus}
-              onRate={onRate}
-              {...visitActions}
-            />
+            visits={visits}
+            status={visitsStatus}
+            onRate={onRate}
+            {...visitActions}
+          />
         )}
       </div>
 
