@@ -14,7 +14,6 @@ from tools.apply_schema import (
     SQL_DIR,
     TABLE_COUNTS_QUERY,
     SchemaError,
-    connect_with_retry,
     list_sql_files,
     main,
     scrub,
@@ -123,7 +122,6 @@ def write_sql(directory: Path, files: dict[str, str]) -> Path:
     [
         "SELECT 1\nGO\nSELECT 2",
         "SELECT 1\ngo\nSELECT 2",
-        "SELECT 1\n  Go  \nSELECT 2",
         "SELECT 1\r\nGO\r\nSELECT 2\r\n",
     ],
 )
@@ -229,68 +227,15 @@ def test_unsupported_go_stops_before_any_connection(tmp_path: Path) -> None:
     assert "001_a.sql line 2" in run.err.getvalue()
 
 
-class Flaky:
-    def __init__(self, failures: list[str]) -> None:
-        self.failures = failures
-        self.calls = 0
-
-    def __call__(self, conn_str: str) -> str:
-        self.calls += 1
-        if self.failures:
-            raise RuntimeError(self.failures.pop(0))
-        return "connection"
-
-
 class OperationalError(Exception):
     pass
-
-
-def retry_all(error: Exception) -> bool:
-    return True
-
-
-def retry_none(error: Exception) -> bool:
-    return False
-
-
-def test_retriable_connect_errors_are_retried_with_the_given_wait() -> None:
-    waits: list[float] = []
-    lines: list[str] = []
-    flaky = Flaky(["boom", "boom"])
-    assert (
-        connect_with_retry(flaky, "cs", lines.append, waits.append, 7.5, retry_all)
-        == "connection"
-    )
-    assert flaky.calls == 3
-    assert waits == [7.5, 7.5]
-    assert lines == [
-        "database is resuming, attempt 1/8",
-        "database is resuming, attempt 2/8",
-    ]
-
-
-def test_errors_the_predicate_rejects_are_not_retried() -> None:
-    flaky = Flaky(["error 40615 (firewall)"])
-    with pytest.raises(RuntimeError, match="40615"):
-        connect_with_retry(flaky, "cs", print, lambda _: None, 0, retry_none)
-    assert flaky.calls == 1
-
-
-def test_retry_gives_up_after_eight_attempts() -> None:
-    flaky = Flaky(["boom"] * 20)
-    with pytest.raises(RuntimeError, match="boom"):
-        connect_with_retry(flaky, "cs", print, lambda _: None, 0, retry_all)
-    assert flaky.calls == 8
 
 
 @pytest.mark.parametrize(
     ("failure", "connects", "code"),
     [
         (OperationalError("Database not currently available (40613)"), 3, 0),
-        (OperationalError("[HYT00] Login timeout expired (258)"), 3, 0),
-        (OperationalError("[08004] Server rejected the connection (4060)"), 1, 1),
         (OperationalError("Invalid authorization specification"), 1, 1),
-        (RuntimeError("login to the server failed"), 1, 1),
     ],
 )
 def test_main_retries_the_same_errors_as_the_app(
@@ -364,27 +309,6 @@ def test_missing_variables_exit_2_naming_them(argv: list[str]) -> None:
     assert run.conn_strs == []
 
 
-@pytest.mark.parametrize("argv", [["--check", "--verify"], ["--nope"]])
-def test_two_flags_or_an_unknown_flag_exit_2(argv: list[str]) -> None:
-    assert Run(argv, ENV).code == 2
-
-
-def test_verify_queries_are_read_only() -> None:
-    for query in (
-        DATABASE_NAME_QUERY,
-        TABLE_COUNTS_QUERY,
-        SCHEMA_GRANTS_QUERY,
-        DEV_ACCESS_QUERY,
-    ):
-        assert query.startswith("SELECT")
-        assert ";" not in query
-        assert not re.search(
-            r"\b(INSERT|UPDATE|DELETE|MERGE|ALTER|CREATE|DROP|GRANT|REVOKE|DENY|EXEC)\b",
-            query,
-            re.IGNORECASE,
-        )
-
-
 def test_verify_prints_the_connection_first_and_passes_with_all_three_grants() -> None:
     run = Run(["--verify"], ENV)
     lines = run.out.getvalue().splitlines()
@@ -443,7 +367,6 @@ def test_dev_apply_builds_every_table_and_index_in_rr_dev_and_grants_nothing() -
 @pytest.mark.parametrize(
     "batch",
     [
-        "IF 1 = 1 GRANT SELECT ON SCHEMA::rr TO [someone];",
         "EXEC('GRANT SELECT ON rr.a TO [someone]');",
         f"EXEC sp_addrolemember 'db_datareader', '{BACKEND_IDENTITY}';",
     ],

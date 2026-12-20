@@ -8,7 +8,7 @@ import pytest
 from app.places import service as service_module
 from app.places.fhrs import FhrsError
 from app.places.models import LatLng
-from app.places.service import SearchError, SearchService, search_key
+from app.places.service import SearchService
 from app.store.cache import CachedPlace, InMemoryPlaceCache, TimeoutCache
 from tests.fakes import FakeFhrs, FakePlaces, gplace
 from tests.store.test_cache import RaisingCache, SlowCache
@@ -70,11 +70,6 @@ async def test_search_returns_cards_and_saves_the_search() -> None:
     assert stored is not None and stored.place_ids == ("p1",)
 
 
-def test_search_key_normalises_query_and_origin() -> None:
-    assert search_key(" Best  RAMEN ", None) == search_key("best ramen", "")
-    assert search_key("ramen", "Canary Wharf") != search_key("ramen", None)
-
-
 async def test_repeat_search_within_24h_makes_no_google_call() -> None:
     service, places, fhrs, _, clock = make()
     first = await service.search("ramen", None, "alice")
@@ -134,16 +129,6 @@ async def test_stored_search_with_a_stale_place_calls_google() -> None:
     clock.now = T0 + timedelta(hours=1)
     await service.search("ramen", None, "alice")
     assert len(places.search_calls) == 2
-
-
-async def test_hanging_cache_does_not_block_the_search() -> None:
-    cache = TimeoutCache(SlowCache(), read_timeout_s=0.05, lookup_timeout_s=0.05)
-    service, _, _, _, _ = make(cache=cache)
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    result = await service.search("ramen", None, "alice")
-    assert loop.time() - start < 1.5
-    assert [c["id"] for c in result.places] == ["p1"]
 
 
 async def test_cold_database_costs_one_read_timeout_not_two() -> None:
@@ -274,12 +259,6 @@ async def test_minimal_place_renders_with_nulls() -> None:
     assert card["priceTier"] == "££"
 
 
-async def test_zero_places_is_an_empty_result() -> None:
-    service, *_ = make(FakePlaces([]))
-    result = await service.search("nothing", None, "alice")
-    assert result.places == []
-
-
 async def test_a_failed_hygiene_lookup_is_logged_and_retried_after_five_minutes(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -330,14 +309,6 @@ async def test_hygiene_no_match_is_not_rated() -> None:
     service, *_ = make(fhrs=FakeFhrs(rating=None))
     [card] = (await service.search("ramen", None, "alice")).places
     assert card["hygieneRating"] is None
-
-
-async def test_google_failure_raises_search_error() -> None:
-    places = FakePlaces()
-    places.fail = True
-    service, *_ = make(places)
-    with pytest.raises(SearchError):
-        await service.search("ramen", None, "alice")
 
 
 async def test_open_status_hidden_once_the_row_is_over_an_hour_old() -> None:

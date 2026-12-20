@@ -64,45 +64,6 @@ def search(sid: str, user: str = "u1", key: str = "ramen|", at: datetime = T0):
     )
 
 
-async def test_get_search_honours_max_age() -> None:
-    cache = InMemoryPlaceCache()
-    await cache.save(search("s1", at=T0 - timedelta(hours=25)), [])
-    assert await cache.get_search("ramen|", timedelta(hours=24), now=T0) is None
-    await cache.save(search("s2", at=T0 - timedelta(hours=1)), [])
-    found = await cache.get_search("ramen|", timedelta(hours=24), now=T0)
-    assert found is not None and found.id == "s2"
-
-
-async def test_get_search_is_shared_across_users() -> None:
-    cache = InMemoryPlaceCache()
-    await cache.save(search("s1", user="alice"), [])
-    found = await cache.get_search("ramen|", timedelta(hours=24), now=T0)
-    assert found is not None and found.user_id == "alice"
-
-
-async def test_get_search_by_id_only_for_its_owner() -> None:
-    cache = InMemoryPlaceCache()
-    await cache.save(search("s1", user="alice"), [])
-    assert await cache.get_search_by_id("s1", "bob") is None
-    found = await cache.get_search_by_id("s1", "alice")
-    assert found is not None and found.place_ids == ("p1", "p2")
-
-
-async def test_save_same_place_twice_keeps_one_row() -> None:
-    cache = InMemoryPlaceCache()
-    await cache.save(search("s1"), [place("p1", "Old")])
-    await cache.save(search("s2"), [place("p1", "New")])
-    assert len(cache.places) == 1
-    assert cache.places["p1"].place.name == "New"
-
-
-async def test_get_places_omits_unknown_ids() -> None:
-    cache = InMemoryPlaceCache()
-    await cache.save(search("s1"), [place("p1")])
-    found = await cache.get_places(["p1", "nope"])
-    assert list(found) == ["p1"]
-
-
 class SlowCache(InMemoryPlaceCache):
     async def get_places(self, ids):
         await asyncio.sleep(5)

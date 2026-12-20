@@ -14,8 +14,7 @@ from langgraph.graph.state import CompiledStateGraph
 from app.agent.tools import make_tools
 from app.places.service import SearchService
 
-# Coupled by hand to the frontend tools in the web app; a test guards the
-# tool names.
+# Names the frontend tools of the web app by hand: change both together.
 SYSTEM_PROMPT = (Path(__file__).parent / "system_prompt.md").read_text()
 
 

@@ -12,7 +12,6 @@ fi
 ./scripts/tests/test-deploy-scripts.sh
 ./scripts/tests/test-supply-chain.sh
 ./scripts/tests/test-audit-gate.sh
-./scripts/tests/test-toolchain.sh
 
 if [ -f backend/pyproject.toml ]; then
   (

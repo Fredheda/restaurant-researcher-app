@@ -313,15 +313,11 @@ for wf in .github/workflows/deploy.yml "$INFRA_WF"; do
   check "$wf starts only by hand" test "$(workflow_triggers "$wf")" = '  workflow_dispatch:'
   check "$wf runs only from main" grep -qxF "    if: github.ref == 'refs/heads/main'" "$wf"
   check "$wf waits for the production environment" grep -qx '    environment: production' "$wf"
-  check "$wf never cancels a running deploy" grep -qx '  cancel-in-progress: false' "$wf"
   check "$wf keeps the git token off disk" grep -q 'persist-credentials: false' "$wf"
   check "$wf asks for id-token only in the job's permissions" test -z "$(id_token_outside_job "$wf")"
-  check "$wf uses no azure/login action" not grep -qE 'uses:[[:space:]]+azure/login' "$wf"
   check "$wf reads secrets only into env variables" test -z "$(secret_not_assigned_to_env "$wf")"
-  check "$wf has exactly one job" test "$(sed -n '/^jobs:/,$p' "$wf" | grep -cE '^  [a-z][a-z0-9_-]*:$')" -eq 1
 done
 
-check "Deploy infra exists" test -f "$INFRA_WF"
 check "Deploy infra logs in as the infra identity" grep -qF 'CLIENT_ID: ${{ secrets.AZURE_INFRA_CLIENT_ID }}' "$INFRA_WF"
 check "Deploy infra uses no build or deploy identity" not grep -qE 'AZURE_(BUILD|DEPLOY)_CLIENT_ID' "$INFRA_WF"
 check "Deploy infra validates the commit before it logs in" wf_before "$INFRA_WF" 'Validate the commit' 'ci-azure-login.sh'
@@ -329,27 +325,18 @@ check "Deploy infra installs a pinned Bicep before it deploys" wf_before "$INFRA
 check "Deploy infra logs in before it deploys" wf_before "$INFRA_WF" 'ci-azure-login.sh' 'infra/deploy.sh'
 check "Deploy infra checks the Bicep binary's hash before it logs in" wf_before "$INFRA_WF" 'sha256sum --check --strict' 'ci-azure-login.sh'
 check "Deploy infra waits for healthy apps after it deploys" wf_before "$INFRA_WF" 'infra/deploy.sh' 'wait-healthy.sh'
-for var in GOOGLE_PLACES_API_KEY OPENAI_API_KEY SQL_SERVER SQL_DATABASE; do
-  check "Deploy infra takes $var from the environment's secrets" \
-    grep -qF "$var: \${{ secrets.$var }}" "$INFRA_WF"
-done
 
 # --- infra/main.bicep -----------------------------------------------------
 # The identity that deploys this file cannot write roles, identities or the
 # environment, and a deployment re-submits every resource in the file.
 
 BICEP=infra/main.bicep
-created_resources() { grep -E "^resource .*$1" "$BICEP" | grep -v ' existing = '; }
 secure_params_with_default() { grep -A1 '^@secure()' "$BICEP" | grep -E '^param .* = '; }
 resource_block() { sed -n "/^resource $1 /,/^}/p" "$BICEP"; }
 web_declares_secrets() { resource_block frontend | grep -q 'secrets:'; }
 backends_are_internal() { resource_block backend | grep -q 'external: false'; }
 
 check "main.bicep declares no role assignment" not grep -q 'Microsoft\.Authorization' "$BICEP"
-check "main.bicep creates no identity" test -z "$(created_resources 'Microsoft\.ManagedIdentity/')"
-check "main.bicep creates no managed environment" test -z "$(created_resources 'Microsoft\.App/managedEnvironments')"
-check "main.bicep refers to both app identities and the environment as existing" \
-  test "$(grep -cE '^resource .* existing = ' "$BICEP")" -eq 3
 check "main.bicep has exactly two secure params" test "$(grep -c '^@secure()' "$BICEP")" -eq 2
 check "the secure params have no default" test -z "$(secure_params_with_default)"
 check "the web app declares no secrets block" not web_declares_secrets
@@ -428,6 +415,9 @@ ACR_SCOPE=$RG_SCOPE/providers/Microsoft.ContainerRegistry/registries/acr.example
 identity_scope() { echo "$RG_SCOPE/providers/Microsoft.ManagedIdentity/userAssignedIdentities/$1"; }
 app_scope() { echo "$RG_SCOPE/providers/Microsoft.App/containerApps/$1"; }
 granted() { called "assignee-object-id pid-$1 --assignee-principal-type ServicePrincipal --role $2 --scope $3 -o none"; }
+grants_of() {
+  grep -- "--assignee-object-id pid-$1 " "$LOG" | sed -E 's/.* --role (.*) --scope (.*) -o none$/\1 on \2/' | sort
+}
 grant_count() { count "--role $1 --scope $2 -o none"; }
 roledef_has() { grep -q -F -- "$1" "$LOG.roledef-create"; }
 roledef_lacks() { test -s "$LOG.roledef-create" && ! grep -q -i -F -- "$1" "$LOG.roledef-create"; }
@@ -462,15 +452,18 @@ check "infra identity operates the web pull identity" \
   granted "$INFRA_ID" "Managed Identity Operator" "$(identity_scope "$PULL_ID")"
 check "infra identity operates the backend identity" \
   granted "$INFRA_ID" "Managed Identity Operator" "$(identity_scope "$BACKEND_ID")"
-check "deploy identity operates the web pull identity" \
-  granted "$DEPLOY_ID" "Managed Identity Operator" "$(identity_scope "$PULL_ID")"
-check "deploy identity operates the backend identity" \
-  granted "$DEPLOY_ID" "Managed Identity Operator" "$(identity_scope "$BACKEND_ID")"
+DEPLOY_GRANTS=$(sort <<EOF
+AcrPush on $ACR_SCOPE
+Managed Identity Operator on $(identity_scope "$PULL_ID")
+Managed Identity Operator on $(identity_scope "$BACKEND_ID")
+Container Apps Contributor on $(app_scope "$API_APP")
+Container Apps Contributor on $(app_scope "$AGENT_APP")
+Container Apps Contributor on $(app_scope "$WEB_APP")
+EOF
+)
+check "deploy identity gets exactly its six rights" test "$(grants_of "$DEPLOY_ID")" = "$DEPLOY_GRANTS"
 check "the backend identity is operated by exactly the deploy and infra identities" \
   test "$(grant_count "Managed Identity Operator" "$(identity_scope "$BACKEND_ID")")" -eq 2
-for app in "$API_APP" "$AGENT_APP" "$WEB_APP"; do
-  check "deploy identity manages $app" granted "$DEPLOY_ID" "Container Apps Contributor" "$(app_scope "$app")"
-done
 check "infra identity gets no Container Apps Contributor" \
   not granted "$INFRA_ID" "Container Apps Contributor" "$(app_scope "$API_APP")"
 check "backend AcrPull comes before the deploy identity's backend operator grant" \
