@@ -103,7 +103,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on every pull r
 - `build` (production build plus the browser tests) and the AI review run once the PR is ready.
 - A PR that changes only `*.md` files or `docs/` skips `backend`, `checks` and `build`.
 
-`.github/workflows/claude-review.yml` is a comment-only AI review of every push to a ready PR, ending with an advisory `Verdict:` line. Of the bot PRs it reviews only those by Devin and Claude. The owner can request a review with `@claude`.
+`.github/workflows/claude-review.yml` is a comment-only AI review of every push to a ready PR, ending with an advisory `Verdict:` line. A test that fails the "Test value" rule in `AGENTS.md` is an open finding. Of the bot PRs it reviews only those by Devin and Claude. The owner can request a review with `@claude`.
 
 `.github/workflows/security.yml` adds secret scanning (`gitleaks`) and workflow linting on every pull request, both blocking, plus a weekly dependency audit (`npm-audit`, also startable by hand from the Actions tab) that runs `scripts/audit-gate.mjs`. If it fails, open the run under Actions > Security: bump the vulnerable dependency, or, when the output says the exception is no longer needed, remove the exception; there is no PR to block, so the failure is the alert. There is no CodeQL and no audit of the backend packages. Locally: `gitleaks git . --redact`, `actionlint`.
 
