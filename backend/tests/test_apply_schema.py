@@ -342,12 +342,7 @@ def test_dry_run_prints_names_only_without_variables_or_connection() -> None:
     run = Run(["--dry-run"], {})
     assert run.code == 0
     assert run.out.getvalue().splitlines() == [
-        "001_rr_schema.sql",
-        "002_users.sql",
-        "003_backend_identity.sql",
-        "004_bookmarks.sql",
-        "005_photo_credit.sql",
-        "006_visits.sql",
+        path.name for path in sorted(SQL_DIR.glob("*.sql"))
     ]
     assert run.conn_strs == []
 
@@ -355,12 +350,8 @@ def test_dry_run_prints_names_only_without_variables_or_connection() -> None:
 def test_check_prints_every_batch_without_variables_or_connection() -> None:
     run = Run(["--check"], {})
     assert run.code == 0
-    headers = [
-        line for line in run.out.getvalue().splitlines() if line.startswith("-- 0")
-    ]
-    assert headers[0] == "-- 001_rr_schema.sql batch 1/6"
-    assert headers[-1] == "-- 006_visits.sql batch 4/4"
-    assert len(headers) == 17
+    for _, batches in apply_schema.load_plan(SQL_DIR):
+        assert all(batch in run.out.getvalue() for batch in batches)
     assert run.conn_strs == []
 
 

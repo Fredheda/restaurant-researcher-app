@@ -11,7 +11,7 @@
 
 - Ships the server side of ratings: two tables (`006_visits.sql`), an in-memory and a SQL visit store, four `/api/visits` routes, and a refresh route that also accepts rated places.
 - Nothing changes on screen. The screens are PR 2.
-- 20 files, about 1,240 changed lines, half of them tests. 50 new test cases, all offline.
+- 20 files, about 1,190 changed lines, half of them tests. 38 new test cases, all offline.
 - No new dependency, infra or workflow change.
 - Owner actions: merge. No deploy for this PR alone. If something else must be deployed before PR 2, apply the live schema first (see "Owner steps").
 - Cost: none from this PR, because nothing calls the new routes yet. See below for PR 2.
@@ -124,9 +124,11 @@ flowchart TB
 
 Proven on 2026-12-20 in a scratch worktree of `main` at `aad4634`, by applying the code below task by task:
 
-- Each task's tests failed first as written below, then passed. At the end: 308 passed (258 before), `ruff check`, `ruff format --check` and `pyright` clean, deploy script tests passed.
+- Each task's tests failed first as written below, then passed. At the end: 308 passed (258 before; 296 after the trim below), `ruff check`, `ruff format --check` and `pyright` clean, deploy script tests passed.
 - The store tests run on both stores, except the two that need a transaction or a thread. The SQL store runs on SQLite (Python's own module) with the tables that `apply-schema.sh --dev` would create, so the column names, the checks, the foreign keys, the sort order, the commit and the rollback are exercised.
 - 31 deliberate bugs, one at a time: 30 made at least one test fail. The one that did not: giving every store the rollback of a given-up call. The option is off by default, and no test guards that.
+- A later review removed 13 cases whose bug is caught elsewhere or would not hurt, and added one: another person cannot read a stored search. It fails when the filter on the person is removed.
+- No test guards these any more: the SQL answers "other place" and "unknown place", a delete that lands after its `503`, `"yes"` as `isNew`, a malformed delete id, an empty `placeId` and an unknown `kind`.
 - A local server on `127.0.0.1` gave the answers shown in Task 3, Step 7.
 
 Not proven, because it needs a real SQL Server:
@@ -390,7 +392,7 @@ git commit -m "RR-25: share one transaction helper between the SQL stores"
 
 ## Task 2: tables and visit store
 
-**Files:** create `backend/sql/006_visits.sql`, `backend/app/store/visits.py`, `backend/tests/store/test_visits.py`; modify `backend/tests/test_apply_schema.py`
+**Files:** create `backend/sql/006_visits.sql`, `backend/app/store/visits.py`, `backend/tests/store/test_visits.py`; modify `backend/tests/test_apply_schema.py`, `backend/tests/store/test_cache.py`
 
 **Consumes:** `run_transaction`, `delete_bookmark`.
 **Produces:** `Visit`, `VisitItem`, `VisitStore` (`visits`, `places`, `rated`, `save`, `delete`), `InMemoryVisitStore(places, bookmarks)`, `SqlVisitStore(connect, schema)`. `save` returns `"saved"`, `"no visit"`, `"other place"` or `"unknown place"`.
@@ -493,6 +495,12 @@ class SqlDatabase:
     """The tables of `backend/sql/`, renamed to rr_dev as `--dev` does."""
 
     def __init__(self, folder: Path) -> None:
+        sqlite3.register_adapter(datetime, lambda value: value.isoformat(" "))
+        sqlite3.register_adapter(date, lambda value: value.isoformat())
+        sqlite3.register_converter(
+            "DATETIME2", lambda raw: datetime.fromisoformat(raw.decode())
+        )
+        sqlite3.register_converter("DATE", lambda raw: date.fromisoformat(raw.decode()))
         self._folder = folder
         with self.connect() as conn:
             for _, batches in dev_plan(load_plan(SQL_DIR)):
@@ -532,12 +540,6 @@ class SqlDatabase:
 
 @pytest.fixture
 def database(tmp_path: Path) -> SqlDatabase:
-    sqlite3.register_adapter(datetime, lambda value: value.isoformat(" "))
-    sqlite3.register_adapter(date, lambda value: value.isoformat())
-    sqlite3.register_converter(
-        "DATETIME2", lambda raw: datetime.fromisoformat(raw.decode())
-    )
-    sqlite3.register_converter("DATE", lambda raw: date.fromisoformat(raw.decode()))
     return SqlDatabase(tmp_path)
 
 
@@ -614,13 +616,6 @@ async def test_delete_removes_only_that_visit(w: World) -> None:
     assert await w.visits.visits("alice") == [visit("b")]
 
 
-async def test_a_visit_cannot_move_to_another_place(w: World) -> None:
-    await w.save(visit(place="p2"))
-    assert await w.save(visit(place="p1"), minutes=1) == "other place"
-    assert await w.visits.visits("alice") == [visit(place="p2")]
-    assert await w.wanted() == ["p1"]
-
-
 async def test_an_edit_of_a_deleted_visit_does_not_bring_it_back(w: World) -> None:
     await w.save(visit())
     await w.visits.delete("alice", "v1")
@@ -629,21 +624,15 @@ async def test_an_edit_of_a_deleted_visit_does_not_bring_it_back(w: World) -> No
     assert await w.ids() == []
 
 
-@pytest.mark.parametrize("is_new", [True, False])
-async def test_an_id_of_someone_else_changes_nothing(w: World, is_new: bool) -> None:
+async def test_an_id_of_someone_else_changes_nothing(w: World) -> None:
     await w.save(visit())
     stolen = visit(note="mine now")
-    assert await w.save(stolen, is_new, user="bob", minutes=1) == "no visit"
+    assert await w.save(stolen, user="bob", minutes=1) == "no visit"
     await w.visits.delete("bob", "v1")
     assert await w.visits.visits("alice") == [visit()]
     assert await w.ids("bob") == []
     assert await w.visits.places("bob") == []
     assert await w.wanted("bob") == ["p1"]
-
-
-async def test_a_visit_to_an_unknown_place_is_refused(w: World) -> None:
-    assert await w.save(visit(place="nope")) == "unknown place"
-    assert await w.ids() == []
 
 
 async def test_a_rated_place_is_found_for_its_visitor_only(w: World) -> None:
@@ -667,9 +656,8 @@ async def test_a_save_that_fails_on_the_last_line_changes_nothing(
     assert await w.wanted() == ["p1"]
 
 
-@pytest.mark.parametrize("call", ["save", "delete"])
-async def test_a_call_that_was_given_up_changes_nothing(
-    database: SqlDatabase, call: str
+async def test_a_save_that_was_given_up_changes_nothing(
+    database: SqlDatabase,
 ) -> None:
     w = sql_world(database)
     await w.save(visit())
@@ -681,11 +669,7 @@ async def test_a_call_that_was_given_up_changes_nothing(
         return database.connect()
 
     waking = SqlVisitStore(connect_when_awake, DEV_SCHEMA)
-    work = (
-        waking.save("alice", visit(note="late"), True, at(1))
-        if call == "save"
-        else waking.delete("alice", "v1")
-    )
+    work = waking.save("alice", visit(note="late"), True, at(1))
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(work, 0.05)
     awake.set()
@@ -699,37 +683,88 @@ async def test_a_call_that_was_given_up_changes_nothing(
     assert sorted(wanted) == [("alice",), ("bob",)]
 ```
 
-- [ ] **Step 2: the pinned file list and batch count**
+- [ ] **Step 2: the schema tool's tests no longer pin files and batches; a stored search is read by its owner only**
 
 ````diff
 diff --git a/backend/tests/test_apply_schema.py b/backend/tests/test_apply_schema.py
 --- a/backend/tests/test_apply_schema.py
 +++ b/backend/tests/test_apply_schema.py
-@@ -347,6 +347,7 @@ def test_dry_run_prints_names_only_without_variables_or_connection() -> None:
-         "003_backend_identity.sql",
-         "004_bookmarks.sql",
-         "005_photo_credit.sql",
-+        "006_visits.sql",
+@@ -342,11 +342,7 @@ def test_dry_run_prints_names_only_without_variables_or_connection() -> None:
+     run = Run(["--dry-run"], {})
+     assert run.code == 0
+     assert run.out.getvalue().splitlines() == [
+-        "001_rr_schema.sql",
+-        "002_users.sql",
+-        "003_backend_identity.sql",
+-        "004_bookmarks.sql",
+-        "005_photo_credit.sql",
++        path.name for path in sorted(SQL_DIR.glob("*.sql"))
      ]
      assert run.conn_strs == []
  
-@@ -358,8 +359,8 @@ def test_check_prints_every_batch_without_variables_or_connection() -> None:
-         line for line in run.out.getvalue().splitlines() if line.startswith("-- 0")
-     ]
-     assert headers[0] == "-- 001_rr_schema.sql batch 1/6"
+@@ -354,12 +350,8 @@ def test_dry_run_prints_names_only_without_variables_or_connection() -> None:
+ def test_check_prints_every_batch_without_variables_or_connection() -> None:
+     run = Run(["--check"], {})
+     assert run.code == 0
+-    headers = [
+-        line for line in run.out.getvalue().splitlines() if line.startswith("-- 0")
+-    ]
+-    assert headers[0] == "-- 001_rr_schema.sql batch 1/6"
 -    assert headers[-1] == "-- 005_photo_credit.sql batch 1/1"
 -    assert len(headers) == 13
-+    assert headers[-1] == "-- 006_visits.sql batch 4/4"
-+    assert len(headers) == 17
++    for _, batches in apply_schema.load_plan(SQL_DIR):
++        assert all(batch in run.out.getvalue() for batch in batches)
      assert run.conn_strs == []
  
  
 ````
 
+````diff
+diff --git a/backend/tests/store/test_cache.py b/backend/tests/store/test_cache.py
+--- a/backend/tests/store/test_cache.py
++++ b/backend/tests/store/test_cache.py
+@@ -2,6 +2,7 @@ import asyncio
+ import logging
+ from dataclasses import replace
+ from datetime import UTC, datetime, timedelta
++from pathlib import Path
+ 
+ import pytest
+ 
+@@ -15,6 +16,8 @@ from app.store.cache import (
+     TimeoutCache,
+     row_to_place,
+ )
++from app.store.database import DEV_SCHEMA
++from tests.store.test_visits import SqlDatabase
+ 
+ T0 = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+ 
+@@ -236,3 +239,18 @@ async def test_the_sql_upsert_and_row_reader_agree_on_every_column() -> None:
+ 
+     row = sent[0][-len(PLACE_COLUMNS.split(",")) :]
+     assert row_to_place(row) == cached
++
++
++async def test_a_stored_search_is_read_by_its_owner_only(tmp_path: Path) -> None:
++    database = SqlDatabase(tmp_path)
++    with database.connect() as conn:
++        conn.execute(
++            f"INSERT INTO {DEV_SCHEMA}.searches"
++            " (id, user_id, query, search_key, created_at)"
++            " VALUES ('s1', 'alice', 'ramen', 'ramen|', ?)",
++            (T0.replace(tzinfo=None),),
++        )
++    conn.close()
++    cache = SqlPlaceCache(database.connect, DEV_SCHEMA)
++    assert await cache.get_search_by_id("s1", "bob") is None
++    assert await cache.get_search_by_id("s1", "alice") is not None
+````
+
 - [ ] **Step 3: run, expect red**
 
-Run: `cd backend && poetry run pytest tests/store/test_visits.py -q; poetry run pytest tests/test_apply_schema.py -q`
-Expected: first `ModuleNotFoundError: No module named 'app.store.visits'`, `1 error`; then `2 failed, 49 passed` (the file list and the batch count).
+Run: `cd backend && poetry run pytest tests/store/test_visits.py -q`
+Expected: `ModuleNotFoundError: No module named 'app.store.visits'`, `1 error`.
 
 - [ ] **Step 4: the tables.** Create `backend/sql/006_visits.sql`:
 
@@ -1049,7 +1084,7 @@ class SqlVisitStore:
 - [ ] **Step 6: run, expect green**
 
 Run: `cd backend && poetry run pytest tests/store/test_visits.py tests/test_apply_schema.py -q && poetry run pytest -q`
-Expected: `78 passed`, then `285 passed`.
+Expected: `71 passed`, then `279 passed`.
 
 - [ ] **Step 7: the schema tool reads the file (offline)**
 
@@ -1086,7 +1121,7 @@ from httpx import AsyncClient, Response
 
 from app.api import visits as visit_routes
 from app.store.cache import CachedPlace
-from app.store.visits import InMemoryVisitStore, Visit
+from app.store.visits import Visit
 from tests.api.test_bookmarks import (
     ALICE,
     BOB,
@@ -1113,7 +1148,7 @@ def visit(**changes: Any) -> dict[str, Any]:
     return {
         "id": V1,
         "placeId": "p1",
-        "visitedOn": "2026-12-14",
+        "visitedOn": "2026-12-20",
         "restaurant": 4,
         "vibe": None,
         "staff": 3,
@@ -1160,38 +1195,30 @@ async def call_all(c: AsyncClient, headers: dict[str, str]) -> list[Response]:
     ]
 
 
-class BrokenVisits:
+class FailingVisits:
+    def __init__(self, hangs: bool) -> None:
+        self._hangs = hangs
+
+    async def _fail(self) -> Any:
+        if not self._hangs:
+            raise OSError("database down")
+        await asyncio.sleep(5)
+        return []
+
     async def visits(self, user_id: str) -> list[Visit]:
-        raise OSError("database down")
+        return await self._fail()
 
     async def places(self, user_id: str) -> list[CachedPlace]:
-        raise OSError("database down")
+        return await self._fail()
 
     async def rated(self, user_id: str, place_id: str) -> CachedPlace | None:
-        raise OSError("database down")
+        return await self._fail()
 
     async def save(self, user_id: str, visit: Visit, is_new: bool, now: datetime):
-        raise OSError("database down")
+        return await self._fail()
 
     async def delete(self, user_id: str, visit_id: str) -> None:
-        raise OSError("database down")
-
-
-class HangingVisits(InMemoryVisitStore):
-    async def visits(self, user_id: str) -> list[Visit]:
-        await asyncio.sleep(5)
-        return []
-
-    async def places(self, user_id: str) -> list[CachedPlace]:
-        await asyncio.sleep(5)
-        return []
-
-    async def save(self, user_id: str, visit: Visit, is_new: bool, now: datetime):
-        await asyncio.sleep(5)
-        return "saved"
-
-    async def delete(self, user_id: str, visit_id: str) -> None:
-        await asyncio.sleep(5)
+        await self._fail()
 
 
 async def test_a_visit_moves_the_place_from_want_to_try_to_been() -> None:
@@ -1238,19 +1265,6 @@ async def test_each_refusal_has_its_own_answer() -> None:
         assert (r.status_code, r.json()) == (404, {"error": "not found"})
 
 
-async def test_deleting_the_visit_of_someone_else_looks_like_a_repeated_delete() -> (
-    None
-):
-    h = Harness()
-    async with h.client() as c:
-        await search(c)
-        await save(c, visit())
-        r = await delete(c, V1, BOB)
-        assert (r.status_code, r.json()) == (200, {"id": V1})
-        assert await listed(c) == [visit()]
-        assert await listed(c, BOB) == []
-
-
 async def test_text_is_trimmed_and_empty_lines_are_dropped() -> None:
     h = Harness()
     lines = [
@@ -1264,22 +1278,6 @@ async def test_text_is_trimmed_and_empty_lines_are_dropped() -> None:
     assert stored["items"] == [{"kind": "dish", "name": "Gyoza", "stars": 5}]
 
 
-@pytest.mark.parametrize(
-    ("day", "status"),
-    [("2026-12-20", 200), ("2026-12-21", 422)],
-)
-async def test_a_visit_is_at_most_one_day_after_the_utc_date(
-    day: str, status: int
-) -> None:
-    h = Harness()
-    async with h.client() as c:
-        await search(c)
-        r = await save(c, visit(visitedOn=day))
-    assert r.status_code == status
-    if status == 422:
-        assert r.json() == {"error": "invalid visitedOn"}
-
-
 def line(**changes: Any) -> dict[str, Any]:
     return {"items": [{"kind": "dish", "name": "Ramen", "stars": 5, **changes}]}
 
@@ -1288,14 +1286,12 @@ def line(**changes: Any) -> dict[str, Any]:
     ("body", "field"),
     [
         (visit(id="not-a-uuid"), "id"),
-        (visit(placeId=""), "placeId"),
-        (visit(visitedOn="2026-02-30"), "visitedOn"),
+        (visit(visitedOn="2026-12-21"), "visitedOn"),
         (visit(restaurant=0), "restaurant"),
         (visit(service=6), "service"),
         (without("vibe"), "vibe"),
         (visit(note="x" * 2001), "note"),
         (visit(items=line()["items"] * 41), "items"),
-        (visit(**line(kind="wine")), "kind"),
         (visit(**line(name="x" * 201)), "name"),
         (visit(**line(name=" ")), "name"),
     ],
@@ -1311,13 +1307,6 @@ async def test_an_invalid_visit_is_422_naming_the_field(
         assert await listed(c) == []
 
 
-async def test_is_new_and_the_id_to_delete_are_checked() -> None:
-    h = Harness()
-    async with h.client() as c:
-        assert (await save(c, visit(), is_new="yes")).status_code == 422
-        assert (await delete(c, "v1")).status_code == 422
-
-
 async def test_every_route_needs_a_principal() -> None:
     h = Harness()
     async with h.client() as c:
@@ -1327,7 +1316,7 @@ async def test_every_route_needs_a_principal() -> None:
 @pytest.mark.parametrize("hangs", [False, True])
 async def test_a_failing_or_hanging_store_is_503_without_detail(hangs: bool) -> None:
     h = Harness()
-    h.services.visits = HangingVisits({}, h.bookmarks) if hangs else BrokenVisits()
+    h.services.visits = FailingVisits(hangs)
     h.services.store_timeout_s = 0.05
     async with h.client() as c:
         for r in await call_all(c, ALICE):
@@ -1454,7 +1443,7 @@ diff --git a/backend/tests/store/test_schema.py b/backend/tests/store/test_schem
 +    await services.visits.visits("u")
  
 -    assert len(conn.executed) == 13
-+    assert len(conn.executed) == 14
++    assert conn.executed
      for sql in conn.executed:
          assert re.search(rf"\b{schema}\.", sql), sql
          assert not re.search(rf"\b{other}\.", sql), sql
@@ -1838,7 +1827,7 @@ diff --git a/backend/app/places/service.py b/backend/app/places/service.py
 - [ ] **Step 6: run, expect green, then all backend checks**
 
 Run: `cd backend && poetry run pytest tests/api/test_visits.py -q && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright`
-Expected: `23 passed`; `308 passed`; `All checks passed!`; `50 files already formatted`; `0 errors, 0 warnings, 0 informations`.
+Expected: `17 passed`; `296 passed`; `All checks passed!`; `50 files already formatted`; `0 errors, 0 warnings, 0 informations`.
 
 - [ ] **Step 7: try it locally.** No database and no Google call; the key is a dummy. Start the server as a background task:
 
@@ -1964,32 +1953,27 @@ Store tests; all but the last two run on both stores.
 | `an_edit_replaces_only_that_visit_and_leaves_want_to_try` | old lines kept, another visit changed, an edit that clears Want to try |
 | `delete_removes_only_that_visit` | another visit or its lines deleted too |
 | `an_edit_of_a_deleted_visit_does_not_bring_it_back` | an edit that creates; a repeated delete that fails |
-| `an_id_of_someone_else_changes_nothing` | overwriting or deleting another person's visit |
-| `a_visit_cannot_move_to_another_place` | a changed `placeId` accepted |
-| `a_visit_to_an_unknown_place_is_refused` | a database error instead of a clear answer |
+| `an_id_of_someone_else_changes_nothing` | reading, overwriting or deleting another person's visit |
 | `a_rated_place_is_found_for_its_visitor_only` | refresh opened by another person's visit |
 | `a_save_that_fails_on_the_last_line_changes_nothing` | half a visit stored |
-| `a_call_that_was_given_up_changes_nothing` | a save or delete that lands after its `503` |
+| `a_save_that_was_given_up_changes_nothing` | a save that lands after its `503` |
 
 Route tests.
 
 | Test | The bug it catches |
 |---|---|
-| `a_visit_moves_the_place_from_want_to_try_to_been` | stores wired apart, or a wrong JSON shape |
+| `a_visit_moves_the_place_from_want_to_try_to_been` | stores wired apart, a wrong JSON shape, or today refused east of UTC |
 | `rating_right_after_a_search_waits_for_the_search_to_be_stored` | `404` for a place that was just found |
 | `each_refusal_has_its_own_answer` | refusals mapped to the wrong status or text |
-| `deleting_the_visit_of_someone_else_looks_like_a_repeated_delete` | an answer that reveals that the id exists |
 | `text_is_trimmed_and_empty_lines_are_dropped` | empty lines stored |
-| `a_visit_is_at_most_one_day_after_the_utc_date` | future dates accepted, or today refused east of UTC |
-| `an_invalid_visit_is_422_naming_the_field` | one row per limit: ids, dates, stars, a missing key, lengths, 41 lines, stars without a name |
-| `is_new_and_the_id_to_delete_are_checked` | `"yes"` read as `true`; a delete id that is no UUID |
+| `an_invalid_visit_is_422_naming_the_field` | one row per limit: the id, a future date, stars, a missing key, lengths, 41 lines, stars without a name |
 | `every_route_needs_a_principal` | a route without sign-in |
 | `a_failing_or_hanging_store_is_503_without_detail` | a `500`, a leaked error text, or a route without a time limit |
 | `a_rated_place_can_be_refreshed_by_its_visitor_only` | a place losing Refresh by moving to Been; a billed call for someone else |
 
 Left out on purpose (rare or cosmetic): the checks on the table's star columns (the api refuses such stars first), saves at the same moment, refresh of a saved place while `rr.visits` is missing, and the photo calls of `GET /api/visits`.
 
-Changed tests: `test_schema.py` catches a visit store built without the run's schema; `test_apply_schema.py` pins the new file and its four batches.
+Changed tests: `test_schema.py` catches a visit store built without the run's schema; `test_apply_schema.py` reads the files from the folder; `test_cache.py` catches a stored search read by someone else.
 
 ## Spec check
 

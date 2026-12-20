@@ -2,6 +2,7 @@ import asyncio
 import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,8 @@ from app.store.cache import (
     TimeoutCache,
     row_to_place,
 )
+from app.store.database import DEV_SCHEMA
+from tests.store.test_visits import SqlDatabase
 
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
 
@@ -236,3 +239,18 @@ async def test_the_sql_upsert_and_row_reader_agree_on_every_column() -> None:
 
     row = sent[0][-len(PLACE_COLUMNS.split(",")) :]
     assert row_to_place(row) == cached
+
+
+async def test_a_stored_search_is_read_by_its_owner_only(tmp_path: Path) -> None:
+    database = SqlDatabase(tmp_path)
+    with database.connect() as conn:
+        conn.execute(
+            f"INSERT INTO {DEV_SCHEMA}.searches"
+            " (id, user_id, query, search_key, created_at)"
+            " VALUES ('s1', 'alice', 'ramen', 'ramen|', ?)",
+            (T0.replace(tzinfo=None),),
+        )
+    conn.close()
+    cache = SqlPlaceCache(database.connect, DEV_SCHEMA)
+    assert await cache.get_search_by_id("s1", "bob") is None
+    assert await cache.get_search_by_id("s1", "alice") is not None

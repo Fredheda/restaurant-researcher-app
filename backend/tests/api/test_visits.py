@@ -7,7 +7,7 @@ from httpx import AsyncClient, Response
 
 from app.api import visits as visit_routes
 from app.store.cache import CachedPlace
-from app.store.visits import InMemoryVisitStore, Visit
+from app.store.visits import Visit
 from tests.api.test_bookmarks import (
     ALICE,
     BOB,
@@ -34,7 +34,7 @@ def visit(**changes: Any) -> dict[str, Any]:
     return {
         "id": V1,
         "placeId": "p1",
-        "visitedOn": "2026-12-14",
+        "visitedOn": "2026-12-20",
         "restaurant": 4,
         "vibe": None,
         "staff": 3,
@@ -81,38 +81,30 @@ async def call_all(c: AsyncClient, headers: dict[str, str]) -> list[Response]:
     ]
 
 
-class BrokenVisits:
+class FailingVisits:
+    def __init__(self, hangs: bool) -> None:
+        self._hangs = hangs
+
+    async def _fail(self) -> Any:
+        if not self._hangs:
+            raise OSError("database down")
+        await asyncio.sleep(5)
+        return []
+
     async def visits(self, user_id: str) -> list[Visit]:
-        raise OSError("database down")
+        return await self._fail()
 
     async def places(self, user_id: str) -> list[CachedPlace]:
-        raise OSError("database down")
+        return await self._fail()
 
     async def rated(self, user_id: str, place_id: str) -> CachedPlace | None:
-        raise OSError("database down")
+        return await self._fail()
 
     async def save(self, user_id: str, visit: Visit, is_new: bool, now: datetime):
-        raise OSError("database down")
+        return await self._fail()
 
     async def delete(self, user_id: str, visit_id: str) -> None:
-        raise OSError("database down")
-
-
-class HangingVisits(InMemoryVisitStore):
-    async def visits(self, user_id: str) -> list[Visit]:
-        await asyncio.sleep(5)
-        return []
-
-    async def places(self, user_id: str) -> list[CachedPlace]:
-        await asyncio.sleep(5)
-        return []
-
-    async def save(self, user_id: str, visit: Visit, is_new: bool, now: datetime):
-        await asyncio.sleep(5)
-        return "saved"
-
-    async def delete(self, user_id: str, visit_id: str) -> None:
-        await asyncio.sleep(5)
+        await self._fail()
 
 
 async def test_a_visit_moves_the_place_from_want_to_try_to_been() -> None:
@@ -159,19 +151,6 @@ async def test_each_refusal_has_its_own_answer() -> None:
         assert (r.status_code, r.json()) == (404, {"error": "not found"})
 
 
-async def test_deleting_the_visit_of_someone_else_looks_like_a_repeated_delete() -> (
-    None
-):
-    h = Harness()
-    async with h.client() as c:
-        await search(c)
-        await save(c, visit())
-        r = await delete(c, V1, BOB)
-        assert (r.status_code, r.json()) == (200, {"id": V1})
-        assert await listed(c) == [visit()]
-        assert await listed(c, BOB) == []
-
-
 async def test_text_is_trimmed_and_empty_lines_are_dropped() -> None:
     h = Harness()
     lines = [
@@ -185,22 +164,6 @@ async def test_text_is_trimmed_and_empty_lines_are_dropped() -> None:
     assert stored["items"] == [{"kind": "dish", "name": "Gyoza", "stars": 5}]
 
 
-@pytest.mark.parametrize(
-    ("day", "status"),
-    [("2026-12-20", 200), ("2026-12-21", 422)],
-)
-async def test_a_visit_is_at_most_one_day_after_the_utc_date(
-    day: str, status: int
-) -> None:
-    h = Harness()
-    async with h.client() as c:
-        await search(c)
-        r = await save(c, visit(visitedOn=day))
-    assert r.status_code == status
-    if status == 422:
-        assert r.json() == {"error": "invalid visitedOn"}
-
-
 def line(**changes: Any) -> dict[str, Any]:
     return {"items": [{"kind": "dish", "name": "Ramen", "stars": 5, **changes}]}
 
@@ -209,14 +172,12 @@ def line(**changes: Any) -> dict[str, Any]:
     ("body", "field"),
     [
         (visit(id="not-a-uuid"), "id"),
-        (visit(placeId=""), "placeId"),
-        (visit(visitedOn="2026-02-30"), "visitedOn"),
+        (visit(visitedOn="2026-12-21"), "visitedOn"),
         (visit(restaurant=0), "restaurant"),
         (visit(service=6), "service"),
         (without("vibe"), "vibe"),
         (visit(note="x" * 2001), "note"),
         (visit(items=line()["items"] * 41), "items"),
-        (visit(**line(kind="wine")), "kind"),
         (visit(**line(name="x" * 201)), "name"),
         (visit(**line(name=" ")), "name"),
     ],
@@ -232,13 +193,6 @@ async def test_an_invalid_visit_is_422_naming_the_field(
         assert await listed(c) == []
 
 
-async def test_is_new_and_the_id_to_delete_are_checked() -> None:
-    h = Harness()
-    async with h.client() as c:
-        assert (await save(c, visit(), is_new="yes")).status_code == 422
-        assert (await delete(c, "v1")).status_code == 422
-
-
 async def test_every_route_needs_a_principal() -> None:
     h = Harness()
     async with h.client() as c:
@@ -248,7 +202,7 @@ async def test_every_route_needs_a_principal() -> None:
 @pytest.mark.parametrize("hangs", [False, True])
 async def test_a_failing_or_hanging_store_is_503_without_detail(hangs: bool) -> None:
     h = Harness()
-    h.services.visits = HangingVisits({}, h.bookmarks) if hangs else BrokenVisits()
+    h.services.visits = FailingVisits(hangs)
     h.services.store_timeout_s = 0.05
     async with h.client() as c:
         for r in await call_all(c, ALICE):

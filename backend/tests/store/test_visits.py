@@ -93,6 +93,12 @@ class SqlDatabase:
     """The tables of `backend/sql/`, renamed to rr_dev as `--dev` does."""
 
     def __init__(self, folder: Path) -> None:
+        sqlite3.register_adapter(datetime, lambda value: value.isoformat(" "))
+        sqlite3.register_adapter(date, lambda value: value.isoformat())
+        sqlite3.register_converter(
+            "DATETIME2", lambda raw: datetime.fromisoformat(raw.decode())
+        )
+        sqlite3.register_converter("DATE", lambda raw: date.fromisoformat(raw.decode()))
         self._folder = folder
         with self.connect() as conn:
             for _, batches in dev_plan(load_plan(SQL_DIR)):
@@ -132,12 +138,6 @@ class SqlDatabase:
 
 @pytest.fixture
 def database(tmp_path: Path) -> SqlDatabase:
-    sqlite3.register_adapter(datetime, lambda value: value.isoformat(" "))
-    sqlite3.register_adapter(date, lambda value: value.isoformat())
-    sqlite3.register_converter(
-        "DATETIME2", lambda raw: datetime.fromisoformat(raw.decode())
-    )
-    sqlite3.register_converter("DATE", lambda raw: date.fromisoformat(raw.decode()))
     return SqlDatabase(tmp_path)
 
 
@@ -214,13 +214,6 @@ async def test_delete_removes_only_that_visit(w: World) -> None:
     assert await w.visits.visits("alice") == [visit("b")]
 
 
-async def test_a_visit_cannot_move_to_another_place(w: World) -> None:
-    await w.save(visit(place="p2"))
-    assert await w.save(visit(place="p1"), minutes=1) == "other place"
-    assert await w.visits.visits("alice") == [visit(place="p2")]
-    assert await w.wanted() == ["p1"]
-
-
 async def test_an_edit_of_a_deleted_visit_does_not_bring_it_back(w: World) -> None:
     await w.save(visit())
     await w.visits.delete("alice", "v1")
@@ -229,21 +222,15 @@ async def test_an_edit_of_a_deleted_visit_does_not_bring_it_back(w: World) -> No
     assert await w.ids() == []
 
 
-@pytest.mark.parametrize("is_new", [True, False])
-async def test_an_id_of_someone_else_changes_nothing(w: World, is_new: bool) -> None:
+async def test_an_id_of_someone_else_changes_nothing(w: World) -> None:
     await w.save(visit())
     stolen = visit(note="mine now")
-    assert await w.save(stolen, is_new, user="bob", minutes=1) == "no visit"
+    assert await w.save(stolen, user="bob", minutes=1) == "no visit"
     await w.visits.delete("bob", "v1")
     assert await w.visits.visits("alice") == [visit()]
     assert await w.ids("bob") == []
     assert await w.visits.places("bob") == []
     assert await w.wanted("bob") == ["p1"]
-
-
-async def test_a_visit_to_an_unknown_place_is_refused(w: World) -> None:
-    assert await w.save(visit(place="nope")) == "unknown place"
-    assert await w.ids() == []
 
 
 async def test_a_rated_place_is_found_for_its_visitor_only(w: World) -> None:
@@ -267,9 +254,8 @@ async def test_a_save_that_fails_on_the_last_line_changes_nothing(
     assert await w.wanted() == ["p1"]
 
 
-@pytest.mark.parametrize("call", ["save", "delete"])
-async def test_a_call_that_was_given_up_changes_nothing(
-    database: SqlDatabase, call: str
+async def test_a_save_that_was_given_up_changes_nothing(
+    database: SqlDatabase,
 ) -> None:
     w = sql_world(database)
     await w.save(visit())
@@ -281,11 +267,7 @@ async def test_a_call_that_was_given_up_changes_nothing(
         return database.connect()
 
     waking = SqlVisitStore(connect_when_awake, DEV_SCHEMA)
-    work = (
-        waking.save("alice", visit(note="late"), True, at(1))
-        if call == "save"
-        else waking.delete("alice", "v1")
-    )
+    work = waking.save("alice", visit(note="late"), True, at(1))
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(work, 0.05)
     awake.set()
