@@ -4,7 +4,7 @@
 
 - **Ticket:** RR-25
 - **Spec:** `../specs/2026-12-19-ratings.md`
-- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision
+- **Status:** done (PR #128)
 - **Order:** first of two PRs. Branch from `main` after the docs PR merged. Run commands from the repo root unless they start with `cd backend`.
 
 ## TL;DR
