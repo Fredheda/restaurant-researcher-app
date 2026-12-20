@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial
 - **Spec:** `docs/specs/2026-12-19-ratings.md`
-- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision
+- **Status:** approved by the specialist (2026-12-20), after simplifying it by owner decision; needless tests removed afterwards (RR-99)
 - **Date:** 2026-12-19
 - **Diagram:** `diagrams/2026-12-19-ratings-frontend.mmd`
 - **Order:** after PR 1 (`2026-12-19-ratings-backend.md`) and the test trim (RR-99) have merged. Branch from `main`. Run commands from the worktree root unless they say `cd frontend`.
