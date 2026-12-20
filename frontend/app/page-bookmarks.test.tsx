@@ -263,8 +263,8 @@ describe("Page bookmarks", () => {
     stubApi(() => Response.json({ places: [older] }));
     render(<Page />);
     const overlay = await openCard("kept-one");
-    await userEvent.click(overlay.getByRole("button", { name: "Rate this visit" }));
-    expect(within(screen.getByRole("dialog")).getByText("Google Maps")).toBeInTheDocument();
+    await userEvent.click(overlay.getByRole("button", { name: "Rate a visit" }));
+    expect(within(screen.getByRole("dialog", { name: "Rate Kept One" })).getByText("Google Maps")).toBeInTheDocument();
   });
 
   it("refreshes a saved place in the open view and on the list", async () => {

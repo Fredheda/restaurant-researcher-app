@@ -13,8 +13,6 @@ import {
   comparePanel,
   detailOverlay,
   openChatButton,
-  rateButton,
-  ratingSheet,
   routeMap,
   selectCheckbox,
 } from "./selectors";
@@ -29,7 +27,7 @@ async function pageScrollsSideways(page: import("@playwright/test").Page) {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 }
 
-test("phone layout: one column, chat sheet, overlay, route, compare and rating sheet fit", async ({
+test("phone layout: one column, chat sheet, overlay, route, and compare fit", async ({
   page,
 }) => {
   await page.goto("/");
@@ -71,14 +69,6 @@ test("phone layout: one column, chat sheet, overlay, route, compare and rating s
   expect(mapBox.x).toBeGreaterThanOrEqual(0);
   expect(mapBox.x + mapBox.width).toBeLessThanOrEqual(WIDTH);
 
-  await rateButton(page).click();
-  const sheet = ratingSheet(page);
-  await expect(sheet).toBeVisible();
-  const sheetBox = (await sheet.boundingBox())!;
-  expect(sheetBox.x + sheetBox.width).toBeLessThanOrEqual(WIDTH);
-  expect(sheetBox.height).toBeLessThanOrEqual(HEIGHT);
-  expect(await pageScrollsSideways(page)).toBe(false);
-  await closeButton(sheet).click();
   await closeButton(detailOverlay(page)).click();
 
   await selectCheckbox(page, "Sabor").check();

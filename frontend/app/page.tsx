@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PlaceResult } from "./types";
-import { Board, type BoardTab, type SavedStatus } from "./board";
+import { Board, type BoardTab } from "./board";
 import {
   applyToggle,
   loadBookmarks,
   mergeTaps,
   refreshBookmark,
   setBookmark,
+  type LoadStatus,
   type Tap,
 } from "./bookmarks";
 import { ChatPanel } from "./chat-panel";
@@ -17,15 +18,18 @@ import { ComparePanel } from "./compare-panel";
 import { RatingSheet } from "./rating-sheet";
 import { SearchBar } from "./search-bar";
 import type { RefreshState } from "./saved-refresh";
-import { visitDraftFor } from "./fixtures/visit-drafts";
+import { newVisit, useVisits, type Visit } from "./visits";
 
 export default function Page() {
   const [results, setResults] = useState<PlaceResult[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
-  // The rating sheet is a demo until visits are stored (phase 3): Save closes it.
-  const [rating, setRating] = useState<{ placeId: string; today: string } | null>(null);
+  const [rating, setRating] = useState<{
+    place: PlaceResult;
+    visit: Visit;
+    isNew: boolean;
+  } | null>(null);
 
   const [saved, setSaved] = useState<PlaceResult[]>([]);
   const [pickedTab, setPickedTab] = useState<BoardTab | null>(null);
@@ -33,12 +37,14 @@ export default function Page() {
   // Held here so that closing the detail view cannot start a second paid call.
   const [refreshes, setRefreshes] = useState<Record<string, RefreshState>>({});
 
-  const [savedStatus, setSavedStatus] = useState<SavedStatus>("loading");
+  const [savedStatus, setSavedStatus] = useState<LoadStatus>("loading");
   const tab = pickedTab ?? (savedStatus === "loaded" && saved.length === 0 ? "results" : "saved");
   const [loadRound, setLoadRound] = useState(0);
   // Taps made before the list arrived, applied on top of it when it does.
   const taps = useRef(new Map<string, Tap>());
   const pending = useRef(new Set<string>());
+  // The place whose new visit just took it off Want to try.
+  const [moved, setMoved] = useState<PlaceResult | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,16 +64,22 @@ export default function Page() {
     return () => controller.abort();
   }, [loadRound]);
 
+  const visits = useVisits();
+
   function retryLoadSaved() {
     setSavedStatus("loading");
     setLoadRound((round) => round + 1);
   }
 
-  async function toggleSave(place: PlaceResult) {
+  function toggleSave(place: PlaceResult) {
+    return setWanted(place, !saved.some((p) => p.id === place.id));
+  }
+
+  async function setWanted(place: PlaceResult, save: boolean) {
     if (pending.current.has(place.id)) return;
     setPickedTab(tab);
+    setMoved(null);
     const index = saved.findIndex((p) => p.id === place.id);
-    const save = index === -1;
     pending.current.add(place.id);
     if (savedStatus !== "loaded") taps.current.set(place.id, { place, save });
     setSaveFailed(false);
@@ -81,6 +93,31 @@ export default function Page() {
     } finally {
       pending.current.delete(place.id);
     }
+  }
+
+  async function saveVisit(visit: Visit) {
+    if (!rating) return;
+    const { place, isNew } = rating;
+    const listed = savedStatus === "loaded" && saved.some((p) => p.id === place.id);
+    setPickedTab(tab);
+    await visits.save(place, visit, isNew);
+    if (isNew) {
+      // The api took the place off the list; a list still loading may be older than that.
+      taps.current.set(place.id, { place, save: false });
+      setSaved((prev) => applyToggle(prev, place, false));
+      if (listed) setMoved(place);
+    }
+    setRating(null);
+  }
+
+  function rate(place: PlaceResult) {
+    setMoved(null);
+    setRating({ place, visit: newVisit(place.id), isNew: true });
+  }
+
+  function pickTab(next: BoardTab) {
+    setPickedTab(next);
+    if (next === "been") visits.openBeen();
   }
 
   async function refreshSaved(place: PlaceResult) {
@@ -98,6 +135,7 @@ export default function Page() {
         );
       setSaved(swap);
       setResults((prev) => prev && swap(prev));
+      visits.updateCards(swap);
       mark("idle");
     } catch {
       mark("failed");
@@ -117,6 +155,7 @@ export default function Page() {
     setSelectedIds([]);
     setOpenId(null);
     setComparing(false);
+    setMoved(null);
   }
 
   function toggleSelect(id: string) {
@@ -125,10 +164,42 @@ export default function Page() {
     );
   }
 
-  const known = [...(results ?? []), ...saved.filter((s) => !results?.some((p) => p.id === s.id))];
+  const known = [...(results ?? []), ...saved, ...visits.cards].filter(
+    (place, index, all) => all.findIndex((p) => p.id === place.id) === index,
+  );
   const openPlace = known.find((p) => p.id === openId) ?? null;
-  const ratingPlace = known.find((p) => p.id === rating?.placeId) ?? null;
   const comparedPlaces = known.filter((p) => selectedIds.includes(p.id));
+
+  const notice = (
+    <>
+      {saveFailed && (
+        <p
+          role="alert"
+          data-testid="save-error"
+          className="fixed bottom-3 left-3 z-40 rounded-sm bg-surface px-3 py-2 text-sm text-ink shadow"
+        >
+          Could not update Want to try. Try again.
+        </p>
+      )}
+      {moved && (
+        <div className="fixed bottom-20 left-1/2 z-40 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-4 rounded-md bg-ink px-4 py-2.5 text-sm text-paper shadow">
+          <p role="status" className="min-w-0 break-words">
+            {moved.name} moved from Want to try to Been.
+          </p>
+          <button
+            type="button"
+            onClick={() => void setWanted(moved, true)}
+            className="flex-shrink-0 font-semibold underline"
+          >
+            Keep it there
+          </button>
+          <button type="button" aria-label="Dismiss" onClick={() => setMoved(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="flex h-dvh flex-col">
@@ -148,10 +219,14 @@ export default function Page() {
           places={results}
           savedPlaces={saved}
           savedStatus={savedStatus}
-          onRetry={retryLoadSaved}
+          visits={visits.byPlace}
+          beenPlaces={visits.beenPlaces}
+          beenStatus={visits.beenStatus}
+          onRetry={tab === "been" ? visits.retry : retryLoadSaved}
           tab={tab}
-          onTab={setPickedTab}
+          onTab={pickTab}
           onToggleSave={toggleSave}
+          onRate={rate}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}
           onOpen={setOpenId}
@@ -159,15 +234,7 @@ export default function Page() {
         />
         <ChatPanel onPlaceFound={addPlace} />
       </div>
-      {saveFailed && (
-        <p
-          role="alert"
-          data-testid="save-error"
-          className="fixed bottom-3 left-3 z-40 rounded-sm bg-surface px-3 py-2 text-sm text-ink shadow"
-        >
-          Could not update Want to try. Try again.
-        </p>
-      )}
+      {!openPlace && notice}
       {openPlace && (
         <DetailOverlay
           place={openPlace}
@@ -176,17 +243,25 @@ export default function Page() {
           onToggleSave={toggleSave}
           refreshState={refreshes[openPlace.id]}
           onRefresh={refreshSaved}
-          onRate={() =>
-            setRating({ placeId: openPlace.id, today: new Date().toISOString().slice(0, 10) })
-          }
+          onRate={() => rate(openPlace)}
+          visits={visits.byPlace?.get(openPlace.id)}
+          visitsStatus={visits.status}
+          visitActions={{
+            onEdit: (visit) => setRating({ place: openPlace, visit, isNew: false }),
+            onDelete: visits.remove,
+            onRetry: visits.retry,
+          }}
+          notice={notice}
         />
       )}
-      {ratingPlace && rating && (
+      {rating && (
         <RatingSheet
-          placeName={ratingPlace.name}
-          fromGoogle={ratingPlace.source === "google"}
-          initial={visitDraftFor(ratingPlace, rating.today)}
-          onSave={() => setRating(null)}
+          key={rating.visit.id}
+          placeName={rating.place.name}
+          fromGoogle={rating.place.source === "google"}
+          visit={rating.visit}
+          isNew={rating.isNew}
+          onSave={saveVisit}
           onClose={() => setRating(null)}
         />
       )}

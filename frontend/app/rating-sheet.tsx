@@ -1,189 +1,250 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ScoreBar } from "./score-bar";
+import { useState } from "react";
 import { GoogleAttribution } from "./google-attribution";
+import { Modal, Question } from "./modal";
+import { StarInput } from "./stars";
+import {
+  ASPECTS,
+  localDay,
+  UnknownPlace,
+  VisitGone,
+  type Visit,
+  type VisitItem,
+} from "./visits";
 
-export type ScoredLine = { id: string; name: string; price?: string; score: number | null };
+const MAX_LINES = 40;
+const MAX_NAME = 200;
+const MAX_NOTE = 2_000;
 
-export type VisitDraft = {
-  visitedOn: string;
-  dishes: ScoredLine[];
-  cocktails: ScoredLine[];
-  restaurant: number | null;
-  vibe: number | null;
-  staff: number | null;
-  service: number | null;
-  note: string;
-  receiptName?: string;
+const PROBLEMS = {
+  failed: "Could not save your visit.",
+  unknown: "This place is not stored yet. Try again in a moment.",
+  deleted: "This visit was deleted.",
 };
+type Problem = keyof typeof PROBLEMS;
 
-type Aspect = "restaurant" | "vibe" | "staff" | "service";
-type LineKind = "dishes" | "cocktails";
-
-const ASPECTS: { key: Aspect; label: string }[] = [
-  { key: "restaurant", label: "Restaurant" },
-  { key: "vibe", label: "Vibe" },
-  { key: "staff", label: "Staff friendliness" },
-  { key: "service", label: "Service" },
-];
-
-function LineRow({
-  line,
-  kind,
-  onChange,
-}: {
-  line: ScoredLine;
-  kind: "dish" | "cocktail";
-  onChange: (next: ScoredLine) => void;
-}) {
-  return (
-    <div
-      data-line
-      className="flex flex-col gap-1 border-b border-hairline py-2 sm:grid sm:grid-cols-[1fr_24px_auto] sm:items-center sm:gap-2"
-    >
-      {line.name === "" ? (
-        <input
-          aria-label={`New ${kind} name`}
-          value={line.name}
-          onChange={(e) => onChange({ ...line, name: e.target.value })}
-          placeholder={`New ${kind}`}
-          className="min-w-0 rounded-sm border border-hairline px-2 py-1 text-sm"
-        />
-      ) : (
-        <span className="min-w-0 text-sm break-words">
-          {line.name}
-          {line.price && <span className="ml-1 text-muted">{line.price}</span>}
-        </span>
-      )}
-      <span className="hidden text-right text-xs text-muted sm:block">{line.score ?? "–"}</span>
-      <ScoreBar
-        label={`${line.name || `New ${kind}`} score`}
-        value={line.score}
-        onChange={(score) => onChange({ ...line, score })}
-      />
-    </div>
-  );
+function problemOf(error: unknown): Problem {
+  if (error instanceof VisitGone) return "deleted";
+  return error instanceof UnknownPlace ? "unknown" : "failed";
 }
 
-/** Controlled-by-itself rating form for one visit; Save hands the draft to `onSave`. */
+type Line = VisitItem & { key: number };
+
+const KINDS = [
+  { kind: "dish", title: "Dishes", add: "Add a dish" },
+  { kind: "cocktail", title: "Cocktails", add: "Add a cocktail" },
+] as const;
+
+function startLines(visit: Visit, isNew: boolean): Line[] {
+  const start: VisitItem[] = isNew ? [{ kind: "dish", name: "", stars: null }] : visit.items;
+  return start.map((item, key) => ({ ...item, key }));
+}
+
+/** The visit to store: dishes first, text trimmed, empty lines dropped. */
+function toVisit(draft: Visit, lines: Line[]): Visit {
+  const items = KINDS.flatMap(({ kind }) => lines.filter((line) => line.kind === kind))
+    .map(({ kind, name, stars }) => ({ kind, name: name.trim(), stars }))
+    .filter((item) => item.name !== "" || item.stars !== null);
+  return { ...draft, note: draft.note?.trim() || null, items };
+}
+
 export function RatingSheet({
   placeName,
   fromGoogle = false,
-  initial,
+  visit,
+  isNew,
   onSave,
   onClose,
 }: {
   placeName: string;
   fromGoogle?: boolean;
-  initial: VisitDraft;
-  onSave: (draft: VisitDraft) => void;
+  visit: Visit;
+  isNew: boolean;
+  /** Rejects when the visit was not saved. The form is locked until it settles. */
+  onSave: (visit: Visit) => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<VisitDraft>(initial);
-  const counter = useRef(0);
+  const [draft, setDraft] = useState(visit);
+  const [lines, setLines] = useState(() => startLines(visit, isNew));
+  const [untouched] = useState(() => JSON.stringify(toVisit(visit, startLines(visit, isNew))));
+  const [state, setState] = useState<"idle" | "saving" | Problem>("idle");
+  const [asking, setAsking] = useState(false);
 
-  function setLine(kind: LineKind, next: ScoredLine) {
-    setDraft((d) => ({ ...d, [kind]: d[kind].map((l) => (l.id === next.id ? next : l)) }));
+  const edited = toVisit(draft, lines);
+  const changed = JSON.stringify(edited) !== untouched;
+  const saving = state === "saving";
+  const problem = state === "idle" || state === "saving" ? null : state;
+
+  const hint =
+    draft.visitedOn === ""
+      ? "Enter the date of your visit."
+      : draft.visitedOn > localDay()
+        ? "The date cannot be in the future."
+        : edited.items.some((item) => item.name === "")
+          ? "Give every line with stars a name."
+          : null;
+
+  function setLine(next: Line) {
+    setLines((prev) => prev.map((line) => (line.key === next.key ? next : line)));
   }
 
-  function addLine(kind: LineKind) {
-    counter.current += 1;
-    const line: ScoredLine = { id: `new-${counter.current}`, name: "", score: null };
-    setDraft((d) => ({ ...d, [kind]: [...d[kind], line] }));
+  function addLine(kind: Line["kind"]) {
+    setLines((prev) => [
+      ...prev,
+      { kind, name: "", stars: null, key: Math.max(-1, ...prev.map((line) => line.key)) + 1 },
+    ]);
   }
 
-  const invalid = [...draft.dishes, ...draft.cocktails].some(
-    (l) => l.score !== null && l.name.trim() === ""
-  );
+  async function save() {
+    if (saving) return;
+    setState("saving");
+    try {
+      await onSave(edited);
+    } catch (error) {
+      setState(problemOf(error));
+    }
+  }
 
+  function close() {
+    if (saving) return;
+    if (changed) setAsking(true);
+    else onClose();
+  }
+
+  const box = "rounded-lg border border-hairline bg-surface p-3";
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/40 p-3 sm:p-4"
-      onClick={onClose}
+    <Modal
+      label={isNew ? `Rate ${placeName}` : `Edit your visit to ${placeName}`}
+      onClose={close}
+      panelClass="max-w-xl bg-paper p-3 sm:p-4"
     >
-      <div
-        role="dialog"
-        aria-label={`Rate ${placeName}`}
-        className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-lg bg-paper p-3 sm:p-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="font-display text-xl font-semibold break-words text-ink">{placeName}</h2>
-            <p className="text-xs text-muted">Visit · {draft.visitedOn}</p>
-            {fromGoogle && <GoogleAttribution className="mt-1" />}
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-muted">
-            ✕
-          </button>
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-display text-xl font-semibold break-words text-ink">{placeName}</h2>
+          {fromGoogle && <GoogleAttribution className="mt-1" />}
+        </div>
+        <button
+          type="button"
+          aria-label="Close"
+          aria-disabled={saving}
+          onClick={close}
+          className="px-2 text-muted aria-disabled:opacity-40"
+        >
+          ✕
+        </button>
+      </div>
+
+      <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3 disabled:opacity-70">
+        <label className={`${box} flex items-center justify-between gap-3 text-sm font-semibold`}>
+          Date
+          <input
+            type="date"
+            value={draft.visitedOn}
+            max={localDay()}
+            onChange={(e) => setDraft((d) => ({ ...d, visitedOn: e.target.value }))}
+            className="min-w-0 rounded-sm border border-hairline px-2 py-1.5 font-normal"
+          />
+        </label>
+
+        <div className={box}>
+          <h3 className="text-sm font-semibold">The place</h3>
+          {ASPECTS.map(({ key, label }) => (
+            <div
+              key={key}
+              className="flex items-center justify-between gap-2 border-b border-hairline py-1 text-sm last:border-0"
+            >
+              <span className="min-w-0">{label}</span>
+              <StarInput
+                label={label}
+                value={draft[key]}
+                onChange={(stars) => setDraft((d) => ({ ...d, [key]: stars }))}
+              />
+            </div>
+          ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1.3fr_1fr]">
-          <div className="min-w-0 rounded-lg border border-hairline bg-surface p-3">
-            {(
-              [
-                ["dishes", "Dishes", "dish", "Add a dish"],
-                ["cocktails", "Cocktails", "cocktail", "Add a cocktail"],
-              ] as const
-            ).map(([kind, title, noun, addLabel]) => (
-              <div key={kind} className="mb-3">
-                <div className="text-sm font-semibold">{title}</div>
-                {draft[kind].map((line) => (
-                  <LineRow key={line.id} line={line} kind={noun} onChange={(l) => setLine(kind, l)} />
-                ))}
-                <button
-                  type="button"
-                  onClick={() => addLine(kind)}
-                  className="mt-1 text-xs text-muted underline"
-                >
-                  {addLabel}
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-3">
-            <div className="rounded-lg border border-hairline bg-surface p-3">
-              <div className="mb-1 text-sm font-semibold">The place</div>
-              {ASPECTS.map(({ key, label }) => (
+        {KINDS.map(({ kind, title, add }) => (
+          <div key={kind} className={box}>
+            <h3 className="text-sm font-semibold">{title}</h3>
+            {lines
+              .filter((line) => line.kind === kind)
+              .map((line, index) => (
                 <div
-                  key={key}
-                  className="flex flex-col gap-1 border-b border-hairline py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                  key={line.key}
+                  className="flex flex-wrap items-center justify-between gap-x-2 border-b border-hairline py-1.5"
                 >
-                  <span className="text-sm">{label}</span>
-                  <ScoreBar
-                    label={label}
-                    value={draft[key]}
-                    onChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
+                  <input
+                    aria-label={`Name of ${kind} ${index + 1}`}
+                    placeholder="Name"
+                    value={line.name}
+                    maxLength={MAX_NAME}
+                    onChange={(e) => setLine({ ...line, name: e.target.value })}
+                    className="min-w-0 flex-[1_1_12rem] rounded-sm border border-hairline px-2 py-1.5 text-sm"
+                  />
+                  <StarInput
+                    label={`Stars for ${line.name.trim() || `${kind} ${index + 1}`}`}
+                    value={line.stars}
+                    onChange={(stars) => setLine({ ...line, stars })}
                   />
                 </div>
               ))}
-            </div>
-            <label className="rounded-lg border border-hairline bg-surface p-3 text-sm font-semibold">
-              Note <span className="font-normal text-muted">(optional)</span>
-              <textarea
-                value={draft.note}
-                onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-                className="mt-1 min-h-[3rem] w-full rounded-sm border border-hairline p-1.5 text-sm font-normal"
-              />
-            </label>
-            <div className="mt-auto flex items-center justify-between gap-2">
-              <span className="min-w-0 text-xs break-words text-muted">
-                {draft.receiptName ? `Receipt: ${draft.receiptName} ✓` : ""}
-              </span>
+            {lines.length < MAX_LINES ? (
               <button
                 type="button"
-                disabled={invalid}
-                onClick={() => onSave(draft)}
-                className="flex-shrink-0 rounded-sm bg-ink px-4 py-2 text-sm font-semibold text-paper disabled:opacity-40"
+                onClick={() => addLine(kind)}
+                className="mt-1 py-1 text-sm text-ink underline"
               >
-                Save visit
+                {add}
               </button>
-            </div>
+            ) : (
+              <p className="mt-2 text-xs text-ink">{MAX_LINES} lines is the most a visit can have.</p>
+            )}
           </div>
-        </div>
+        ))}
+
+        <label className={`${box} text-sm font-semibold`}>
+          Note <span className="font-normal text-muted">(optional)</span>
+          <textarea
+            value={draft.note ?? ""}
+            maxLength={MAX_NOTE}
+            onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+            className="mt-1 min-h-[3.5rem] w-full rounded-sm border border-hairline p-1.5 font-normal"
+          />
+        </label>
+      </fieldset>
+
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-3 text-sm">
+        <p role="status" className="sr-only">
+          {saving && "Saving…"}
+        </p>
+        {problem ? (
+          <p role="alert" className="min-w-0 text-warn">
+            {PROBLEMS[problem]}
+          </p>
+        ) : (
+          hint && <p className="text-ink">{hint}</p>
+        )}
+        <button
+          type="button"
+          disabled={hint !== null || problem === "deleted"}
+          aria-disabled={saving}
+          onClick={() => void save()}
+          className="flex-shrink-0 rounded-sm bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-40 aria-disabled:opacity-60"
+        >
+          {saving ? "Saving…" : problem && problem !== "deleted" ? "Save again" : "Save visit"}
+        </button>
       </div>
-    </div>
+
+      {asking && (
+        <Question
+          text="Discard what you entered?"
+          keep="Keep editing"
+          act="Discard"
+          onKeep={() => setAsking(false)}
+          onAct={onClose}
+        />
+      )}
+    </Modal>
   );
 }

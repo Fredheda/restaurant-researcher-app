@@ -25,7 +25,9 @@ describe("Page shell", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL) =>
         Promise.resolve(
-          String(input) === "/api/bookmarks" ? Response.json({ places: [] }) : answers.shift()!,
+          String(input) === "/api/searches"
+            ? answers.shift()!
+            : Response.json({ places: [], visits: [] }),
         ),
       ),
     );
