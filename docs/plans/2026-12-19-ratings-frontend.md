@@ -4,7 +4,7 @@
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial
 - **Spec:** `docs/specs/2026-12-19-ratings.md`
-- **Status:** approved by the specialist with changes (2026-12-19); the changes are in
+- **Status:** simplified by owner decision (2026-12-20); specialist check pending
 - **Date:** 2026-12-19
 - **Diagram:** `diagrams/2026-12-19-ratings-frontend.mmd`
 - **Order:** after PR 1 (`2026-12-19-ratings-backend.md`) has merged. Branch from `main`. Run commands from the worktree root unless they say `cd frontend`.
@@ -13,7 +13,8 @@
 
 - Ships the browser side of ratings: stars, the rating form, the `You` line and rate button on cards, the **Been** tab, the visits in an opened place, and `Keep it there`.
 - Removes the 1 to 10 `ScoreBar`, the demo drafts and `alreadyRated`.
-- 25 files that count towards the PR size, plus 2 fixtures and 1 doc; about 2,190 added and 550 removed lines. That is the limit of 25: see "Size".
+- 25 files that count towards the PR size, plus 2 fixtures and 1 doc; about 1970 added and 550 removed lines. That is the limit of 25: see "Size".
+- The form waits: while a save runs it cannot be changed or closed. That ends after 90 seconds at the latest.
 - No new dependency, no proxy change, no backend change.
 - Owner actions: apply the schema to the development copy, try it in a local run, merge, then the live steps in the spec.
 - Cost: no new resource. Opening Been makes Google photo calls: see below.
@@ -40,25 +41,28 @@ From "API contract for PR 2" in the backend plan:
 | Contract | Here |
 |---|---|
 | Every visit key is sent, `null` where empty | `newVisit` sets them all; an empty note is sent as `null` |
-| The answer holds the visit that was sent, cleaned | `useVisits` in `visits.ts` keeps the answer, never the draft |
-| A late older attempt answers with its own body | `save` ignores an answer older than the one shown, and any answer after the visit was deleted or found gone |
+| The answer holds the visit as stored | `useVisits` in `visits.ts` keeps the answer, never the draft |
 | `404 not found` on an edit | `VisitGone`: "This visit was deleted.", and the visit leaves the lists |
 | `404 unknown place` | `UnknownPlace`: "This place is not stored yet. Try again in a moment." The form keeps everything; `Save again` sends the same id |
-| Repeat a save on `502` and `503` | `post` in `visits.ts` turns both into `Unavailable`; `untilAwake` repeats with the same id and `isNew` |
+| Repeat a save on `502` and `503` | `post` in `visits.ts` turns both into `Unavailable`; `writeUntilAwake` repeats with the same id and `isNew` |
+| A save answered `503` is not stored afterwards | So "Could not save your visit." is true after a `503`, except for a commit under way at that moment; for a `502` or no answer see "Known limits" |
+| Two saves of one new visit at the same moment can give one `503` | The repeat with the same id stores it |
+| At most 40 lines, empty ones included | `toVisit` drops the empty lines before sending; the form stops at 40 |
 
 ## Decisions
 
 1. **State.** Visits live in the hook `useVisits` in `visits.ts`. `page.tsx` keeps only what is open and the Want to try list.
 2. **Been is derived, not stored.** Its order and count come from the visits; a card is looked up by id. So a new visit, an edited date and a deleted last visit need no second request. A place rated on this page brings its own card.
-3. **The waking loop** of the saved list becomes `untilAwake` and serves all lists, saves and deletes.
+3. **The waking loop** of the saved list becomes `untilAwake` and serves all lists. `writeUntilAwake` adds the time limit for saves and deletes.
 4. **Late lists.** A visit saved before the visits arrived is merged into them. A rated place is taken out of a saved list that arrives later, with the existing early-tap mechanism.
 5. **One modal** for the opened place, the form and the two questions: the last opened one gets Esc and Tab, and the focus returns to where it was, or to the selected tab when that card has left the list. The native `<dialog>` is not used: the repo's jsdom has no `showModal`, and a browser may close it on a second Esc without asking the page, which would lose typed text.
 6. **The message** `... moved from Want to try to Been.` stays until it is used, dismissed or replaced. It is drawn inside the opened place's modal, or the keyboard could not reach `Keep it there`. The mockup's 9 seconds are too short for some people.
 7. **Empty stars** are outlined (`☆`) in the muted colour: 4.4:1 on white, against 1.7:1 in the mockup. Green stars are 8.1:1. Shape and colour both tell them apart.
 8. **Star buttons** are 36 by 44 px, so a label and five stars fit one row at 360 px.
 9. **In the visit history** an aspect without stars is left out; a dish without stars says `no stars`.
-10. **Closing while saving** asks "Still saving. Close anyway? Your visit may still be stored." Closing ends the repeats, not the request under way. If that one is stored, the visit appears. A form opened since then, also for the same visit, stays open with its text.
-11. **Two visits on one day** are named `14 Dec 2026, 1 of 2` and `2 of 2`, newest first: in the list, on their buttons and in the delete question. The question shows that name above the spec's text.
+10. **Locked while saving.** Fields, `✕`, Esc, a click outside and a second press on Save do nothing until the save has succeeded or failed; the delete question works the same way. `✕` and the buttons use `aria-disabled`, so the focus stays on them, and a status line tells screen readers "Saving…" or "Deleting…".
+11. **The lock always ends.** One timer of 90 seconds covers all attempts together and cancels the request under way, so also a request that is never answered ends in "Could not save your visit."
+12. **No protection against overlapping saves.** The locked window covers the cards and the chat, so a second save cannot start. A slow search that answers while a visit is being deleted can close the opened place; the delete then still finishes and the visit leaves the lists.
 
 ## Size
 
@@ -66,19 +70,18 @@ From "API contract for PR 2" in the backend plan:
 
 ## What was proven, and what was not
 
-Run on 2026-12-19 in a scratch worktree of `main` (aad4634) with the backend plan applied first, Node 26.15.1, npm 12.2.2, `npm ci`:
+Run on 2026-12-20 in a scratch worktree of `main` (aad4634) with the backend plan applied first (simplified version of 2026-12-20), Node 26.15.1, npm 12.2.2, `npm ci`:
 
-- The backend plan on `main`: 328 tests pass, also after this plan is applied; `ruff` and `pyright` are clean.
-- The blocks of this plan, taken from this file and applied in order on top of that: red as stated in Task 1, then 293 unit tests, lint, `tsc`, build and 17 browser tests pass.
-- 56 deliberate bugs, one at a time: each makes at least one test fail. Most rows of "What each test catches" come from them.
-- Screens looked at in Chromium at 1280 and 360 px: Been, the opened place, two visits on one day, the form, the delete question, the question while saving, the message.
-- The owner's lock check (below): `PASS` against PR 1's api with in-memory stores and one stored visit; `STOP` with its reason against a freshly started api without a database, an api that is down and one that answers with HTML; `FAIL` when saves answer with plain text. That proves the script, not the lock.
+- The blocks of this plan, taken from this file and applied in order on top of that: red as stated in Task 1, then 276 unit tests (261 before), lint, `tsc`, build and 17 browser tests pass. The backend's 308 tests pass too.
+- 52 deliberate bugs, one at a time: each makes at least one test fail. The rows of "What each test catches" come from them.
+- Screens looked at in Chromium at 1280 and 360 px: the form while saving and after a failed save, the delete question while deleting. Been, the opened place, the form and the message were looked at on 2026-12-19 and have not changed.
 
 Not proven:
 
 - Nothing ran against a real database. The browser tests use the fake api, which follows the contract: only the owner's local run joins the screens, PR 1's api and the database.
 - No real screen reader, phone or Safari. Roles, names, focus and keys are tested in jsdom, the main flow in Chromium.
 - `scripts/ci-local.sh` was not run as a whole.
+- Left without a test on purpose (rare or cosmetic): lists that arrive after a save, `Try again` when only the cards of Been failed, the empty text of Been, a place rated again that was not on Want to try, the api's answer shown instead of the draft, aspects without stars left out of the list, no question when nothing was changed. The code for them stays; it is a line or two each.
 
 ## Task 1: tests first
 
@@ -151,7 +154,12 @@ function stubApi({
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ call, body: body as never });
     const answer = override(call, body);
-    if (answer) return answer;
+    if (answer) {
+      return new Promise<Response>((resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        void Promise.resolve(answer).then(resolve);
+      });
+    }
     switch (call) {
       case "GET bookmarks":
         return Response.json({ places: saved });
@@ -176,12 +184,6 @@ function stubApi({
   };
 }
 
-function later() {
-  let answer: (response: Response) => void = () => undefined;
-  const response = new Promise<Response>((resolve) => (answer = resolve));
-  return { response, answer: (body: object) => act(async () => answer(Response.json(body))) };
-}
-
 const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
 const cardIds = () =>
   screen.queryAllByTestId(/^card-/).map((el) => el.getAttribute("data-testid")!.slice(5));
@@ -189,6 +191,8 @@ const card = (id: string) => within(screen.getByTestId(`card-${id}`));
 const openCard = (id: string) => userEvent.click(card(id).getAllByRole("button")[0]);
 const overlay = () => within(screen.getByTestId("detail-overlay"));
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+
+const silence = new Promise<Response>(() => undefined);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -248,14 +252,6 @@ describe("Been tab and the stars on the cards", () => {
     expect(api.count("GET visits/places")).toBe(1);
   });
 
-  it("says when there are no visits, without asking for cards", async () => {
-    const api = stubApi();
-    render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Been (0)" }));
-    expect(screen.getByText("No visits yet. Rate a place after you have been there.")).toBeInTheDocument();
-    expect(api.count("GET visits/places")).toBe(0);
-  });
-
   it("shows no count and no You line when the visits did not load, and loads them on retry", async () => {
     let broken = true;
     stubApi({
@@ -274,23 +270,6 @@ describe("Been tab and the stars on the cards", () => {
     await press("Try again");
     expect(await screen.findByRole("tab", { name: "Been (1)" })).toBeInTheDocument();
     expect(await screen.findByTestId("card-koya")).toBeInTheDocument();
-  });
-
-  it("loads only the cards again when only they failed", async () => {
-    let broken = true;
-    const api = stubApi({
-      visits: [visit("v1", "koya", "2026-12-14")],
-      rated: [koya],
-      override: (call) =>
-        call === "GET visits/places" && broken ? Response.json({}, { status: 500 }) : undefined,
-    });
-    render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Been (1)" }));
-    await screen.findByText("Could not load your visits.");
-    broken = false;
-    await press("Try again");
-    expect(await screen.findByTestId("card-koya")).toBeInTheDocument();
-    expect(api.count("GET visits")).toBe(1);
   });
 
   it("reorders after an edit, keeps the place open after its last visit is deleted", async () => {
@@ -359,62 +338,6 @@ describe("saving a visit", () => {
     expect(cardIds()).toEqual(["koya"]);
   });
 
-  it("puts a place rated again first on Been, and says nothing when it was not on the list", async () => {
-    stubApi({
-      visits: [visit("v2", "koya", "2026-12-14"), visit("v1", "kiln", "2026-12-05")],
-      rated: [koya, kiln],
-    });
-    render(<Page />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Been (2)" }));
-    await press("Rate another visit to Kiln");
-    await press("Save visit");
-    expect(await screen.findByText(/^2 visits/)).toBeInTheDocument();
-    expect(cardIds()).toEqual(["kiln", "koya"]);
-    expect(screen.queryByText(/moved from/)).toBeNull();
-  });
-
-  it("is not undone by lists that were asked for before the save and arrive after it", async () => {
-    const oldSaved = later();
-    const oldVisits = later();
-    stubApi({
-      results: [koya],
-      rated: [kiln],
-      override: (call) =>
-        ({ "GET bookmarks": oldSaved.response, "GET visits": oldVisits.response })[call],
-    });
-    render(<Page />);
-    await userEvent.type(screen.getByLabelText("Search places"), "udon{Enter}");
-    await userEvent.click(await screen.findByRole("button", { name: "Rate a visit to Koya" }));
-    await press("Save visit");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await oldSaved.answer({ places: [koya, swift] });
-    await oldVisits.answer({ visits: [visit("v1", "kiln", "2026-12-05")] });
-    expect(tab("Want to try (1)")).toBeInTheDocument();
-    expect(screen.queryByText(/moved from/)).toBeNull();
-    await userEvent.click(tab("Been (2)"));
-    await screen.findByTestId("card-kiln");
-    expect(cardIds()).toEqual(["koya", "kiln"]);
-  });
-
-  it("shows the visit as stored, with the message inside the open place", async () => {
-    stubApi({
-      saved: [koya],
-      override: (call, body) =>
-        call === "POST visits"
-          ? Response.json({ visit: { ...body.visit, note: "As stored" } })
-          : undefined,
-    });
-    render(<Page />);
-    await screen.findByTestId("card-koya");
-    await openCard("koya");
-    await press("Rate a visit");
-    await userEvent.type(screen.getByLabelText(/^Note/), "typed");
-    await press("Save visit");
-    expect(await overlay().findByText("As stored")).toBeInTheDocument();
-    const modal = screen.getByTestId("detail-overlay").parentElement;
-    expect(modal).toContainElement(screen.getByRole("button", { name: "Keep it there" }));
-  });
-
   it("edits without touching Want to try, and says when the visit is gone", async () => {
     let gone = false;
     const api = stubApi({
@@ -444,7 +367,7 @@ describe("saving a visit", () => {
     expect(tab("Been (0)")).toBeInTheDocument();
   });
 
-  it("says when the place is not stored yet, and saves the same visit on the next try", async () => {
+  it("rates an open place, also when it was not stored yet on the first try", async () => {
     let known = false;
     const api = stubApi({
       saved: [koya],
@@ -455,7 +378,8 @@ describe("saving a visit", () => {
     });
     render(<Page />);
     await screen.findByTestId("card-koya");
-    await press("Rate a visit to Koya");
+    await openCard("koya");
+    await press("Rate a visit");
     await userEvent.type(screen.getByLabelText("Name of dish 1"), "Udon");
     await press("Save visit");
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -467,81 +391,8 @@ describe("saving a visit", () => {
     const [first, second] = api.bodies("POST visits");
     expect(second).toEqual(first);
     expect(second.visit.items).toEqual([{ kind: "dish", name: "Udon", stars: null }]);
-  });
-
-  it("ignores the late answer of an older save, also after the visit is deleted", async () => {
-    const slow = [later(), later()];
-    const waiting = [slow[0].response, undefined, slow[1].response];
-    stubApi({
-      saved: [koya],
-      visits: [visit("v1", "koya", "2026-12-14", { note: "Stored" })],
-      override: (call) => (call === "POST visits" ? waiting.shift() : undefined),
-    });
-    const abandonEdit = async () => {
-      await press("Edit visit on 14 Dec 2026");
-      await press("Save visit");
-      await userEvent.keyboard("{Escape}");
-      await press("Close anyway");
-    };
-    render(<Page />);
-    await screen.findByRole("tab", { name: "Been (1)" });
-    await openCard("koya");
-    await abandonEdit();
-    await press("Edit visit on 14 Dec 2026");
-    await userEvent.type(screen.getByLabelText(/^Note/), " twice");
-    await press("Save visit");
-    expect(await overlay().findByText("Stored twice")).toBeInTheDocument();
-    await slow[0].answer({ visit: visit("v1", "koya", "2026-12-14", { note: "Old" }) });
-    expect(overlay().getByText("Stored twice")).toBeInTheDocument();
-
-    await abandonEdit();
-    await press("Delete visit on 14 Dec 2026");
-    await press("Delete");
-    await screen.findByRole("tab", { name: "Been (0)" });
-    await slow[1].answer({ visit: visit("v1", "koya", "2026-12-14") });
-    expect(tab("Been (0)")).toBeInTheDocument();
-  });
-
-  it("does not bring back a visit found deleted when an older save answers", async () => {
-    const slow = later();
-    const answers = [slow.response, Response.json({ error: "not found" }, { status: 404 })];
-    stubApi({
-      saved: [koya],
-      visits: [visit("v1", "koya", "2026-12-14")],
-      override: (call) => (call === "POST visits" ? answers.shift() : undefined),
-    });
-    render(<Page />);
-    await screen.findByRole("tab", { name: "Been (1)" });
-    await openCard("koya");
-    await press("Edit visit on 14 Dec 2026");
-    await press("Save visit");
-    await userEvent.keyboard("{Escape}");
-    await press("Close anyway");
-    await press("Edit visit on 14 Dec 2026");
-    await press("Save visit");
-    await screen.findByRole("tab", { name: "Been (0)" });
-    await slow.answer({ visit: visit("v1", "koya", "2026-12-14") });
-    expect(tab("Been (0)")).toBeInTheDocument();
-  });
-
-  it("says when deleting failed and deletes on the next try", async () => {
-    let broken = true;
-    stubApi({
-      saved: [koya],
-      visits: [visit("v1", "koya", "2026-12-14")],
-      override: (call) =>
-        call === "POST visits/delete" && broken ? Response.json({}, { status: 500 }) : undefined,
-    });
-    render(<Page />);
-    await screen.findByRole("tab", { name: "Been (1)" });
-    await openCard("koya");
-    await press("Delete visit on 14 Dec 2026");
-    await press("Delete");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not delete your visit. Try again.");
-    expect(tab("Been (1)")).toBeInTheDocument();
-    broken = false;
-    await press("Delete");
-    expect(await screen.findByRole("tab", { name: "Been (0)" })).toBeInTheDocument();
+    const modal = screen.getByTestId("detail-overlay").parentElement;
+    expect(modal).toContainElement(screen.getByRole("button", { name: "Keep it there" }));
   });
 
   it("closes only the form with Esc and gives the focus back", async () => {
@@ -555,27 +406,6 @@ describe("saving a visit", () => {
     expect(overlay().getByRole("button", { name: "Rate a visit" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByTestId("detail-overlay")).toBeNull();
-  });
-
-  it("keeps a reopened form and its text when the abandoned save of that visit lands", async () => {
-    const slow = later();
-    stubApi({
-      saved: [koya],
-      visits: [visit("v1", "koya", "2026-12-14")],
-      override: (call) => (call === "POST visits" ? slow.response : undefined),
-    });
-    render(<Page />);
-    await screen.findByRole("tab", { name: "Been (1)" });
-    await openCard("koya");
-    await press("Edit visit on 14 Dec 2026");
-    await press("Save visit");
-    await userEvent.keyboard("{Escape}");
-    await press("Close anyway");
-    await press("Edit visit on 14 Dec 2026");
-    await userEvent.type(screen.getByLabelText(/^Note/), "typed later");
-    await slow.answer({ visit: visit("v1", "koya", "2026-12-14", { note: "First save" }) });
-    expect(overlay().getByText("First save")).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Note/)).toHaveValue("typed later");
   });
 
   it("offers no rating on the chat's demo places", async () => {
@@ -625,8 +455,6 @@ describe("while the database wakes", () => {
     click("Rate a visit to Koya");
     click("Save visit");
     await pass(0);
-    expect(screen.getByRole("button", { name: "Saving…" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Name of dish 1")).toBeDisabled();
     await pass(6_000);
     expect(screen.queryByRole("dialog")).toBeNull();
     const sent = api.bodies("POST visits");
@@ -634,46 +462,83 @@ describe("while the database wakes", () => {
     expect(new Set(sent.map((s) => `${s.visit.id} ${s.isNew}`)).size).toBe(1);
   });
 
-  it("keeps everything typed after 90 seconds and saves the same visit again", async () => {
-    let awake = false;
+  /** Every way to close `modal`. */
+  function tryToClose(modal: HTMLElement, button: string) {
+    fireEvent.click(within(modal).getByRole("button", { name: button }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(modal.parentElement!);
+  }
+
+  it("locks the form while a save is not answered, ends that after 90 seconds and keeps the text", async () => {
+    let silent = true;
     const api = stubApi({
       saved: [koya],
-      override: (call) =>
-        call === "POST visits" && !awake ? Response.json({}, { status: 503 }) : undefined,
+      override: (call) => (call === "POST visits" && silent ? silence : undefined),
     });
     render(<Page />);
     await pass(0);
     click("Rate a visit to Koya");
-    fireEvent.change(screen.getByLabelText("Name of dish 1"), { target: { value: "Udon" } });
-    click("Save visit");
-    await pass(90_000);
+    const dish = screen.getByLabelText("Name of dish 1");
+    fireEvent.change(dish, { target: { value: "Udon" } });
+    const save = screen.getByRole("button", { name: "Save visit" });
+    save.focus();
+    fireEvent.click(save);
+    const form = screen.getByRole("dialog", { name: "Rate Koya" });
+    await pass(89_000);
+    tryToClose(form, "Close");
+    fireEvent.click(save);
+    expect(form).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(dish).toBeDisabled();
+    expect(within(form).getByRole("status")).toHaveTextContent("Saving…");
+    expect(save).toHaveFocus();
+    // A disabled button would lose the focus in a browser; jsdom does not show that.
+    expect(save).toBeEnabled();
+
+    await pass(1_000);
     expect(screen.getByRole("alert")).toHaveTextContent("Could not save your visit.");
-    expect(screen.getByLabelText("Name of dish 1")).toHaveValue("Udon");
+    expect(within(form).getByRole("status")).toBeEmptyDOMElement();
+    expect(dish).toBeEnabled();
+    expect(dish).toHaveValue("Udon");
     expect(tab("Want to try (1)")).toBeInTheDocument();
-    awake = true;
+
+    silent = false;
     click("Save again");
     await pass(0);
     expect(screen.getByText("Koya moved from Want to try to Been.")).toBeInTheDocument();
-    expect(new Set(api.bodies("POST visits").map((s) => s.visit.id)).size).toBe(1);
+    const [first, second, ...more] = api.bodies("POST visits");
+    expect(second).toEqual(first);
+    expect(more).toEqual([]);
   });
 
-  it("says that closing cannot take a save back, and stops repeating it", async () => {
+  it("locks the delete question the same way, says that it failed and deletes on the next try", async () => {
+    let silent = true;
     const api = stubApi({
       saved: [koya],
-      override: (call) => (call === "POST visits" ? Response.json({}, { status: 503 }) : undefined),
+      visits: [visit("v1", "koya", "2026-12-14")],
+      override: (call) => (call === "POST visits/delete" && silent ? silence : undefined),
     });
     render(<Page />);
     await pass(0);
-    click("Rate a visit to Koya");
-    click("Save visit");
+    fireEvent.click(card("koya").getAllByRole("button")[0]);
+    click("Delete visit on 14 Dec 2026");
+    click("Delete");
+    const question = screen.getByRole("alertdialog");
+    await pass(89_000);
+    tryToClose(question, "Cancel");
+    click("Deleting…");
+    expect(question).toBeInTheDocument();
+    expect(within(question).getByRole("status")).toHaveTextContent("Deleting…");
+    expect(api.count("POST visits/delete")).toBe(1);
+
+    await pass(1_000);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not delete your visit. Try again.");
+    expect(tab("Been (1)")).toBeInTheDocument();
+    silent = false;
+    click("Delete");
     await pass(0);
-    click("Close");
-    expect(
-      screen.getByText("Still saving. Close anyway? Your visit may still be stored."),
-    ).toBeInTheDocument();
-    click("Close anyway");
-    await pass(30_000);
-    expect(api.count("POST visits")).toBe(1);
+    expect(tab("Been (0)")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
 ````
@@ -745,12 +610,6 @@ describe("RatingSheet", () => {
     });
   });
 
-  it("saves a visit with only a date", async () => {
-    const { onSave } = setup();
-    await userEvent.click(saveButton());
-    expect(onSave.mock.calls[0][0]).toEqual(blank);
-  });
-
   it("blocks Save while a line has stars but no name", async () => {
     setup();
     await userEvent.click(star("Stars for dish 1", "4 stars"));
@@ -774,13 +633,6 @@ describe("RatingSheet", () => {
     expect(saveButton()).toBeEnabled();
   });
 
-  it("still saves a stored visit dated tomorrow, as after a flight west", () => {
-    setup({ visit: { ...blank, visitedOn: "2026-12-20" }, isNew: false });
-    expect(saveButton()).toBeEnabled();
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
-    expect(saveButton()).toBeDisabled();
-  });
-
   it("stops at 40 lines", () => {
     const items = Array.from({ length: 39 }, (_, i) => ({
       kind: "dish" as const,
@@ -792,28 +644,25 @@ describe("RatingSheet", () => {
     expect(screen.queryByRole("button", { name: /^Add a/ })).toBeNull();
   });
 
-  it("closes at once when nothing was changed, whatever the key order of the stored visit", async () => {
-    const stored = { ...blank, items: [{ stars: 5, name: "Naan", kind: "dish" as const }] };
-    const { onClose } = setup({ visit: stored, isNew: false });
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ["the close button", () => userEvent.click(screen.getByRole("button", { name: "Close" }))],
-    ["Esc", () => userEvent.keyboard("{Escape}")],
-    ["a click outside", () => userEvent.click(screen.getByRole("dialog").parentElement!)],
-  ])("asks before %s discards a changed form", async (_, close) => {
+  it("asks before ✕, Esc or a click outside discards a changed form", async () => {
     const { onClose } = setup();
     await userEvent.type(screen.getByLabelText("Name of dish 1"), "Naan");
-    await close();
-    expect(question()).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
-    await userEvent.keyboard("{Escape}");
-    expect(question()).toBeNull();
+    const ways = [
+      () => userEvent.click(screen.getByRole("button", { name: "Close" })),
+      () => userEvent.keyboard("{Escape}"),
+      () => userEvent.click(screen.getByRole("dialog").parentElement!),
+    ];
+    for (const close of ways) {
+      await close();
+      expect(question()).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(question()).toBeNull();
+    }
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     expect(screen.getByLabelText("Name of dish 1")).toHaveValue("Naan");
     expect(onClose).not.toHaveBeenCalled();
-    await close();
+    await ways[0]();
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -830,30 +679,17 @@ describe("RatingSheet", () => {
 });
 
 describe("star control", () => {
-  it("clears the selected star when it is pressed again, and fills up to the value", async () => {
-    setup();
-    await userEvent.click(star("Vibe", "4 stars"));
-    expect(star("Vibe", "4 stars")).toBeChecked();
-    expect(star("Vibe", "3 stars")).not.toBeChecked();
-    expect(screen.getByRole("radiogroup", { name: "Vibe" })).toHaveTextContent("★★★★☆");
-    await userEvent.click(star("Vibe", "4 stars"));
-    expect(screen.getByRole("radiogroup", { name: "Vibe" })).toHaveTextContent("☆☆☆☆☆");
-  });
-
-  it("is one Tab stop, moves with the arrow keys, wraps, and clears with Space", async () => {
+  it("works with the keyboard: one Tab stop, arrow keys, Space clears", async () => {
     setup();
     star("Vibe", "1 star").focus();
-    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowLeft}");
     expect(star("Vibe", "2 stars")).toBeChecked();
     expect(star("Vibe", "2 stars")).toHaveFocus();
-    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
-    expect(star("Vibe", "5 stars")).toBeChecked();
-    await userEvent.keyboard(" ");
-    expect(star("Vibe", "5 stars")).not.toBeChecked();
-    await userEvent.keyboard("{ArrowLeft}");
-    expect(star("Vibe", "4 stars")).toBeChecked();
     await userEvent.tab();
     expect(star("Staff friendliness", "1 star")).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await userEvent.keyboard(" ");
+    expect(star("Vibe", "2 stars")).not.toBeChecked();
   });
 });
 ````
@@ -864,7 +700,7 @@ describe("star control", () => {
 diff --git a/frontend/app/board-tabs.test.tsx b/frontend/app/board-tabs.test.tsx
 --- a/frontend/app/board-tabs.test.tsx
 +++ b/frontend/app/board-tabs.test.tsx
-@@ -55,13 +55,25 @@ describe("Board tabs", () => {
+@@ -55,9 +55,9 @@ describe("Board tabs", () => {
      await userEvent.keyboard("{ArrowRight}");
      expect(onTab).toHaveBeenLastCalledWith("saved");
      await userEvent.keyboard("{ArrowLeft}");
@@ -876,22 +712,6 @@ diff --git a/frontend/app/board-tabs.test.tsx b/frontend/app/board-tabs.test.tsx
      await userEvent.keyboard("{Home}");
      expect(onTab).toHaveBeenLastCalledWith("results");
    });
- 
-+  it("reaches each of the three tabs with the arrow keys and wraps at the end", async () => {
-+    const onTab = vi.fn();
-+    const { rerender } = render(board({ tab: "saved", onTab }));
-+    screen.getByRole("tab", { name: "Want to try (2)" }).focus();
-+    await userEvent.keyboard("{ArrowRight}");
-+    expect(onTab).toHaveBeenLastCalledWith("been");
-+    rerender(board({ tab: "been", onTab }));
-+    expect(screen.getByRole("tab", { name: "Been" })).toHaveFocus();
-+    await userEvent.keyboard("{ArrowRight}");
-+    expect(onTab).toHaveBeenLastCalledWith("results");
-+  });
-+
-   it("reports the tab the user taps", async () => {
-     const onTab = vi.fn();
-     render(board({ onTab }));
 ````
 
 - [ ] **Step 5: `frontend/app/detail-overlay.test.tsx`**
@@ -900,49 +720,11 @@ diff --git a/frontend/app/board-tabs.test.tsx b/frontend/app/board-tabs.test.tsx
 diff --git a/frontend/app/detail-overlay.test.tsx b/frontend/app/detail-overlay.test.tsx
 --- a/frontend/app/detail-overlay.test.tsx
 +++ b/frontend/app/detail-overlay.test.tsx
-@@ -61,10 +61,53 @@ describe("DetailOverlay", () => {
+@@ -61,10 +61,15 @@ describe("DetailOverlay", () => {
      expect(screen.getByText("Google Maps")).toBeInTheDocument();
    });
  
 -  it("calls onRate from the Rate this visit button", async () => {
-+  it("tells two visits on one day apart and leaves out what has no stars", async () => {
-+    const stored = {
-+      placeId: sabor.id,
-+      visitedOn: "2026-12-14",
-+      restaurant: 4,
-+      vibe: null,
-+      staff: null,
-+      service: null,
-+      note: null,
-+      items: [],
-+    };
-+    const visits = [
-+      { ...stored, id: "v2" },
-+      { ...stored, id: "v1" },
-+    ];
-+    const onDelete = vi.fn().mockResolvedValue(undefined);
-+    render(
-+      <DetailOverlay
-+        place={{ ...sabor, source: "google" }}
-+        onClose={vi.fn()}
-+        onRate={vi.fn()}
-+        visits={visits}
-+        visitsStatus="loaded"
-+        visitActions={{ onEdit: vi.fn(), onDelete, onRetry: vi.fn() }}
-+      />,
-+    );
-+    expect(screen.getAllByText("Restaurant")).toHaveLength(2);
-+    expect(screen.queryByText("Vibe")).toBeNull();
-+    await userEvent.click(screen.getByRole("button", { name: "Delete visit on 14 Dec 2026, 2 of 2" }));
-+    expect(
-+      screen.getByRole("alertdialog", {
-+        name: "14 Dec 2026, 2 of 2. Delete this visit? This cannot be undone.",
-+      }),
-+    ).toBeInTheDocument();
-+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-+    expect(onDelete.mock.calls[0][0]).toBe(visits[1]);
-+  });
-+
 +  it("offers a rating for a place from Google, never for a demo place", async () => {
      const onRate = vi.fn();
 -    render(<DetailOverlay place={sabor} onClose={vi.fn()} onRate={onRate} />);
@@ -1181,7 +963,7 @@ diff --git a/frontend/e2e/selectors.ts b/frontend/e2e/selectors.ts
 +export const deleteVisitButton = (page: Page) =>
 +  page.getByRole("button", { name: /^Delete visit on/ });
 +export const deleteQuestion = (page: Page) =>
-+  page.getByRole("alertdialog", { name: /Delete this visit\? This cannot be undone\.$/ });
++  page.getByRole("alertdialog", { name: "Delete this visit? This cannot be undone." });
 +export const confirmDelete = (page: Page) =>
 +  deleteQuestion(page).getByRole("button", { name: "Delete" });
 +export const ratingSheet = (page: Page) =>
@@ -1354,7 +1136,7 @@ test("rate a place from Want to try, find it on Been after a reload, edit it, de
 cd frontend && npx vitest run
 ```
 
-Expected: `Test Files  5 failed | 26 passed (31)` and `Tests  19 failed | 252 passed (271)`. `visits.test.tsx` does not load (`./visits` is missing); the 19 failures are in `rating-sheet`, `board-tabs`, `detail-overlay` and `page-bookmarks`. Nothing else fails.
+Expected: `Test Files  5 failed | 26 passed (31)` and `Tests  11 failed | 252 passed (263)`. `visits.test.tsx` does not load (`./visits` is missing); the 11 failures are in `rating-sheet`, `board-tabs`, `detail-overlay` and `page-bookmarks`. Nothing else fails.
 
 - [ ] **Step 13: run the new browser tests on the old build, expect red**
 
@@ -1384,7 +1166,7 @@ diff --git a/frontend/app/bookmarks.ts b/frontend/app/bookmarks.ts
  
  export async function fetchBookmarks(signal?: AbortSignal): Promise<PlaceResult[]> {
    const response = await fetch("/api/bookmarks", { signal });
-@@ -15,25 +18,30 @@ export async function fetchBookmarks(signal?: AbortSignal): Promise<PlaceResult[
+@@ -15,25 +18,42 @@ export async function fetchBookmarks(signal?: AbortSignal): Promise<PlaceResult[
  }
  
  /** The api answers 503 while a sleeping database wakes, which takes up to
@@ -1414,6 +1196,18 @@ diff --git a/frontend/app/bookmarks.ts b/frontend/app/bookmarks.ts
    }
  }
  
++/** For saves and deletes, which lock their window: ends after 90 seconds, also
++ * when a request is never answered. */
++export async function writeUntilAwake<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
++  const limit = new AbortController();
++  const timer = setTimeout(() => limit.abort(), WAKE_LIMIT_MS);
++  try {
++    return await untilAwake(() => run(limit.signal), limit.signal);
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
 +export function loadBookmarks(signal: AbortSignal, onWaking: () => void): Promise<PlaceResult[]> {
 +  return untilAwake(() => fetchBookmarks(signal), signal, onWaking);
 +}
@@ -1426,8 +1220,8 @@ diff --git a/frontend/app/bookmarks.ts b/frontend/app/bookmarks.ts
 - [ ] **Step 2: `frontend/app/visits.ts` (new file)**
 
 ````ts file=frontend/app/visits.ts
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Unavailable, untilAwake, type LoadStatus } from "./bookmarks";
+import { useEffect, useMemo, useState } from "react";
+import { Unavailable, untilAwake, writeUntilAwake, type LoadStatus } from "./bookmarks";
 import type { PlaceResult } from "./types";
 
 export type VisitItem = { kind: "dish" | "cocktail"; name: string; stars: number | null };
@@ -1473,11 +1267,12 @@ export const fetchVisits = (signal: AbortSignal) =>
 export const fetchRatedPlaces = (signal: AbortSignal) =>
   listFrom<PlaceResult>("/api/visits/places", "places", signal);
 
-async function post(path: string, body: unknown): Promise<Response> {
+async function post(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   // 502: the proxy stopped waiting. Both writes may safely run twice.
   if (response.status === 502 || response.status === 503) {
@@ -1487,8 +1282,12 @@ async function post(path: string, body: unknown): Promise<Response> {
 }
 
 /** Returns the api's version of the visit: texts trimmed, empty lines dropped. */
-export async function postVisit(visit: Visit, isNew: boolean): Promise<Visit> {
-  const response = await post("/api/visits", { isNew, visit });
+export async function postVisit(
+  visit: Visit,
+  isNew: boolean,
+  signal: AbortSignal,
+): Promise<Visit> {
+  const response = await post("/api/visits", { isNew, visit }, signal);
   if (response.status === 404) {
     const { error } = (await response.json()) as { error?: string };
     if (error === "unknown place") throw new UnknownPlace();
@@ -1500,20 +1299,17 @@ export async function postVisit(visit: Visit, isNew: boolean): Promise<Visit> {
   return body.visit;
 }
 
-export async function postVisitDelete(id: string): Promise<void> {
-  const response = await post("/api/visits/delete", { id });
+export async function postVisitDelete(id: string, signal: AbortSignal): Promise<void> {
+  const response = await post("/api/visits/delete", { id }, signal);
   if (!response.ok) throw new Error(`visit delete failed: ${response.status}`);
 }
 
 /** Puts a saved visit into a newest-first list. Visits carry no creation time,
- * so one that is new to its day goes before the others of that day. */
+ * so a new one goes before the others of its day. */
 export function upsertVisit(list: Visit[], visit: Visit): Visit[] {
-  if (list.some((v) => v.id === visit.id && v.visitedOn === visit.visitedOn)) {
-    return list.map((v) => (v.id === visit.id ? visit : v));
-  }
-  const rest = list.filter((v) => v.id !== visit.id);
-  const at = rest.findIndex((v) => v.visitedOn <= visit.visitedOn);
-  return at === -1 ? [...rest, visit] : [...rest.slice(0, at), visit, ...rest.slice(at)];
+  const known = list.some((v) => v.id === visit.id);
+  const next = known ? list.map((v) => (v.id === visit.id ? visit : v)) : [visit, ...list];
+  return next.sort((a, b) => b.visitedOn.localeCompare(a.visitedOn));
 }
 
 /** Visits per place, the place with the latest visit first. */
@@ -1563,10 +1359,6 @@ export function useVisits() {
   const [cardsStatus, setCardsStatus] = useState<LoadStatus>("loading");
   const [cardsRound, setCardsRound] = useState(0);
   const [opened, setOpened] = useState(false);
-  // Saves of one visit can overlap when a form is closed while it saves. The
-  // api answers each with its own body, so an older answer must not win.
-  const turns = useRef(0);
-  const shown = useRef(new Map<string, number>());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1623,27 +1415,19 @@ export function useVisits() {
     }
   }
 
-  /** `signal` ends the repeats, not a request under way: that one may still be stored. */
-  async function save(place: PlaceResult, visit: Visit, isNew: boolean, signal: AbortSignal) {
-    const turn = ++turns.current;
+  async function save(place: PlaceResult, visit: Visit, isNew: boolean) {
     try {
-      const stored = await untilAwake(() => postVisit(visit, isNew), signal);
-      if (turn < (shown.current.get(stored.id) ?? 0)) return;
-      shown.current.set(stored.id, turn);
+      const stored = await writeUntilAwake((signal) => postVisit(visit, isNew, signal));
       setVisits((prev) => upsertVisit(prev, stored));
       setCards((prev) => (prev.some((p) => p.id === place.id) ? prev : [place, ...prev]));
     } catch (error) {
-      if (error instanceof VisitGone) {
-        shown.current.set(visit.id, ++turns.current);
-        setVisits((prev) => prev.filter((v) => v.id !== visit.id));
-      }
+      if (error instanceof VisitGone) setVisits((prev) => prev.filter((v) => v.id !== visit.id));
       throw error;
     }
   }
 
-  async function remove(visit: Visit, signal: AbortSignal) {
-    await untilAwake(() => postVisitDelete(visit.id), signal);
-    shown.current.set(visit.id, ++turns.current);
+  async function remove(visit: Visit) {
+    await writeUntilAwake((signal) => postVisitDelete(visit.id, signal));
     setVisits((prev) => prev.filter((v) => v.id !== visit.id));
   }
 
@@ -1807,6 +1591,10 @@ export function Modal({
     <div
       ref={root}
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-3 sm:p-4"
+      // A press outside would otherwise move the focus to the page behind.
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -1829,7 +1617,6 @@ export function Modal({
 
 /** A question over another modal; the safe answer has the focus. */
 export function Question({
-  about,
   text,
   keep,
   act,
@@ -1838,24 +1625,24 @@ export function Question({
   busy = false,
   error,
 }: {
-  about?: string;
   text: string;
   keep: string;
   act: string;
   onKeep: () => void;
   onAct: () => void;
+  /** Locks the question until the action has succeeded or failed. */
   busy?: boolean;
   error?: string | null;
 }) {
+  const close = () => {
+    if (!busy) onKeep();
+  };
   return (
-    <Modal
-      role="alertdialog"
-      label={about ? `${about}. ${text}` : text}
-      onClose={onKeep}
-      panelClass="max-w-sm bg-surface p-4"
-    >
-      {about && <p className="text-sm font-semibold text-ink">{about}</p>}
+    <Modal role="alertdialog" label={text} onClose={close} panelClass="max-w-sm bg-surface p-4">
       <p className="text-sm text-ink">{text}</p>
+      <p role="status" className="sr-only">
+        {busy && act}
+      </p>
       {error && (
         <p role="alert" className="mt-2 text-sm text-warn">
           {error}
@@ -1865,8 +1652,9 @@ export function Question({
         <button
           type="button"
           autoFocus
-          onClick={onKeep}
-          className="rounded-sm border border-hairline px-4 py-2 text-ink"
+          aria-disabled={busy}
+          onClick={close}
+          className="rounded-sm border border-hairline px-4 py-2 text-ink aria-disabled:opacity-40"
         >
           {keep}
         </button>
@@ -1893,7 +1681,7 @@ export function Question({
 ````tsx file=frontend/app/rating-sheet.tsx
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { GoogleAttribution } from "./google-attribution";
 import { Modal, Question } from "./modal";
 import { StarInput } from "./stars";
@@ -1954,8 +1742,8 @@ export function RatingSheet({
   fromGoogle?: boolean;
   visit: Visit;
   isNew: boolean;
-  /** Rejects when the visit was not saved; `signal` ends once the form closes. */
-  onSave: (visit: Visit, signal: AbortSignal) => Promise<void>;
+  /** Rejects when the visit was not saved. The form is locked until it settles. */
+  onSave: (visit: Visit) => Promise<void>;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(visit);
@@ -1963,8 +1751,6 @@ export function RatingSheet({
   const [untouched] = useState(() => JSON.stringify(toVisit(visit, startLines(visit, isNew))));
   const [state, setState] = useState<"idle" | "saving" | Problem>("idle");
   const [asking, setAsking] = useState(false);
-  const stop = useRef<AbortController | null>(null);
-  useEffect(() => () => stop.current?.abort(), []);
 
   const edited = toVisit(draft, lines);
   const changed = JSON.stringify(edited) !== untouched;
@@ -1974,7 +1760,7 @@ export function RatingSheet({
   const hint =
     draft.visitedOn === ""
       ? "Enter the date of your visit."
-      : draft.visitedOn > localDay() && draft.visitedOn !== visit.visitedOn
+      : draft.visitedOn > localDay()
         ? "The date cannot be in the future."
         : edited.items.some((item) => item.name === "")
           ? "Give every line with stars a name."
@@ -1993,18 +1779,17 @@ export function RatingSheet({
 
   async function save() {
     if (saving) return;
-    const controller = new AbortController();
-    stop.current = controller;
     setState("saving");
     try {
-      await onSave(edited, controller.signal);
+      await onSave(edited);
     } catch (error) {
-      if (!controller.signal.aborted) setState(problemOf(error));
+      setState(problemOf(error));
     }
   }
 
   function close() {
-    if (changed || saving) setAsking(true);
+    if (saving) return;
+    if (changed) setAsking(true);
     else onClose();
   }
 
@@ -2020,7 +1805,13 @@ export function RatingSheet({
           <h2 className="font-display text-xl font-semibold break-words text-ink">{placeName}</h2>
           {fromGoogle && <GoogleAttribution className="mt-1" />}
         </div>
-        <button type="button" onClick={close} aria-label="Close" className="px-2 text-muted">
+        <button
+          type="button"
+          aria-label="Close"
+          aria-disabled={saving}
+          onClick={close}
+          className="px-2 text-muted aria-disabled:opacity-40"
+        >
           ✕
         </button>
       </div>
@@ -2105,6 +1896,9 @@ export function RatingSheet({
       </fieldset>
 
       <div className="mt-3 flex flex-wrap items-center justify-end gap-3 text-sm">
+        <p role="status" className="sr-only">
+          {saving && "Saving…"}
+        </p>
         {problem ? (
           <p role="alert" className="min-w-0 text-warn">
             {PROBLEMS[problem]}
@@ -2125,13 +1919,9 @@ export function RatingSheet({
 
       {asking && (
         <Question
-          text={
-            saving
-              ? "Still saving. Close anyway? Your visit may still be stored."
-              : "Discard what you entered?"
-          }
-          keep={saving ? "Keep waiting" : "Keep editing"}
-          act={saving ? "Close anyway" : "Discard"}
+          text="Discard what you entered?"
+          keep="Keep editing"
+          act="Discard"
           onKeep={() => setAsking(false)}
           onAct={onClose}
         />
@@ -2144,7 +1934,7 @@ export function RatingSheet({
 - [ ] **Step 2: `frontend/app/visit-history.tsx` (new file)**
 
 ````tsx file=frontend/app/visit-history.tsx
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { LoadState } from "./board";
 import type { LoadStatus } from "./bookmarks";
 import { Question } from "./modal";
@@ -2153,7 +1943,7 @@ import { ASPECTS, dayLabel, type Visit } from "./visits";
 
 export type VisitActions = {
   onEdit: (visit: Visit) => void;
-  onDelete: (visit: Visit, signal: AbortSignal) => Promise<void>;
+  onDelete: (visit: Visit) => Promise<void>;
   onRetry: () => void;
 };
 
@@ -2170,30 +1960,21 @@ function Line({ name, stars }: { name: string; stars: number | null }) {
   );
 }
 
-/** The visit's day, with a number when the day has more than one visit. */
-function visitName(visit: Visit, visits: Visit[]): string {
-  const day = dayLabel(visit.visitedOn);
-  const same = visits.filter((v) => v.visitedOn === visit.visitedOn);
-  if (same.length < 2) return day;
-  return `${day}, ${same.findIndex((v) => v.id === visit.id) + 1} of ${same.length}`;
-}
-
 function VisitEntry({
-  name,
   visit,
   onEdit,
   onDelete,
 }: {
-  name: string;
   visit: Visit;
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const day = dayLabel(visit.visitedOn);
   const aspects = ASPECTS.filter(({ key }) => visit[key] !== null);
   return (
     <li className="border-t border-hairline py-3 text-sm text-ink">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="font-semibold">{name}</h4>
+        <h4 className="font-semibold">{day}</h4>
         <div className="flex flex-shrink-0 gap-2 text-xs font-semibold">
           {[
             { text: "Edit", act: onEdit },
@@ -2202,7 +1983,7 @@ function VisitEntry({
             <button
               key={text}
               type="button"
-              aria-label={`${text} visit on ${name}`}
+              aria-label={`${text} visit on ${day}`}
               onClick={act}
               className="rounded-sm border border-hairline px-3 py-1.5"
             >
@@ -2245,24 +2026,19 @@ export function VisitHistory({
 }: { visits: Visit[]; status: LoadStatus; onRate: () => void } & VisitActions) {
   const [asked, setAsked] = useState<Visit | null>(null);
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  const stop = useRef<AbortController | null>(null);
-  useEffect(() => () => stop.current?.abort(), []);
 
   function ask(visit: Visit | null) {
-    stop.current?.abort();
     setState("idle");
     setAsked(visit);
   }
 
   async function remove(visit: Visit) {
-    const controller = new AbortController();
-    stop.current = controller;
     setState("busy");
     try {
-      await onDelete(visit, controller.signal);
-      if (!controller.signal.aborted) setAsked(null);
+      await onDelete(visit);
+      setAsked(null);
     } catch {
-      if (!controller.signal.aborted) setState("failed");
+      setState("failed");
     }
   }
 
@@ -2287,7 +2063,6 @@ export function VisitHistory({
           {visits.map((visit) => (
             <VisitEntry
               key={visit.id}
-              name={visitName(visit, visits)}
               visit={visit}
               onEdit={() => onEdit(visit)}
               onDelete={() => ask(visit)}
@@ -2297,7 +2072,6 @@ export function VisitHistory({
       )}
       {asked && (
         <Question
-          about={visitName(asked, visits)}
           text="Delete this visit? This cannot be undone."
           keep="Cancel"
           act={state === "busy" ? "Deleting…" : "Delete"}
@@ -2999,19 +2773,19 @@ diff --git a/frontend/app/page.tsx b/frontend/app/page.tsx
      }
    }
  
-+  async function saveVisit(visit: Visit, signal: AbortSignal) {
++  async function saveVisit(visit: Visit) {
 +    if (!rating) return;
 +    const { place, isNew } = rating;
 +    const listed = savedStatus === "loaded" && saved.some((p) => p.id === place.id);
 +    setPickedTab(tab);
-+    await visits.save(place, visit, isNew, signal);
++    await visits.save(place, visit, isNew);
 +    if (isNew) {
 +      // The api took the place off the list; a list still loading may be older than that.
 +      taps.current.set(place.id, { place, save: false });
 +      setSaved((prev) => applyToggle(prev, place, false));
 +      if (listed) setMoved(place);
 +    }
-+    setRating((open) => (open === rating ? null : open));
++    setRating(null);
 +  }
 +
 +  function rate(place: PlaceResult) {
@@ -3225,7 +2999,7 @@ diff --git a/frontend/app/fixtures/places.test.ts b/frontend/app/fixtures/places
 cd frontend && npm test && npm run lint && npx tsc --noEmit
 ```
 
-Expected: `Test Files  30 passed (30)`, `Tests  293 passed (293)`; lint and `tsc` print no finding. On a busy machine vitest can report worker or 5 s timeouts in unrelated files: run it again alone before looking for a cause.
+Expected: `Test Files  30 passed (30)`, `Tests  276 passed (276)`; lint and `tsc` print no finding. On a busy machine vitest can report worker or 5 s timeouts in unrelated files: run it again alone before looking for a cause.
 
 - [ ] **Step 12: browser tests**
 
@@ -3283,23 +3057,16 @@ diff --git a/README.md b/README.md
 diff --git a/docs/development.md b/docs/development.md
 --- a/docs/development.md
 +++ b/docs/development.md
-@@ -1,6 +1,6 @@
- # Development
+@@ -2,3 +2,3 @@
  
 -Run the frontend from `frontend/` and the backend from `backend/`. The header search and the save buttons call the backend through the `/api/*` proxy (`frontend/app/api/[...path]/route.ts`); the chat still answers from built-in fixtures in `frontend/app/fixtures/places.ts`. The frontend needs no environment variables to start; without `API_URL` a search answers "Search is unavailable right now"; see the web variables below.
 +Run the frontend from `frontend/` and the backend from `backend/`. The header search, the save buttons and the ratings call the backend through the `/api/*` proxy (`frontend/app/api/[...path]/route.ts`); the chat still answers from built-in fixtures in `frontend/app/fixtures/places.ts`. The frontend needs no environment variables to start; without `API_URL` a search answers "Search is unavailable right now"; see the web variables below.
  
- ## Prerequisites
+@@ -67,2 +67,4 @@ Visits: `GET /api/visits` returns the signed-in user's visits with their dishes
  
-@@ -65,6 +65,8 @@ Saved places ("Want to try"): `GET /api/bookmarks` returns the signed-in user's
- 
- Visits: `GET /api/visits` returns the signed-in user's visits with their dishes and cocktails, latest visit date first; `GET /api/visits/places` returns the visited places as cards and makes one Google photo call per card whose photo is not cached. `POST /api/visits` with `{"isNew": true|false, "visit": {...}}` creates or replaces one visit; the fields are listed in `backend/app/api/visits.py`, and every one must be present, `null` where empty. The browser makes the visit's UUID and sends `isNew: true` with every attempt to save a new visit: a retry after a `503` updates the same visit, also while the first attempt is still running, and an attempt that lands after a newer one changes nothing (it answers `200` with the visit it sent, while the newer one stays stored). A save that the page reported as failed can still be stored later by its thread; a new visit then also takes the place off "Want to try". A new visit also takes the place off "Want to try", in the same transaction. An edit (`isNew: false`) leaves that list alone and answers `404 {"error": "not found"}` when the visit is gone. `POST /api/visits/delete` with `{"id": "..."}` deletes one visit and may be repeated. An attempt to create a visit that is still running when the user deletes that visit can bring it back; deleting again removes it. All four routes answer `503 {"error": "visits unavailable"}` when the database fails or does not answer within 20 seconds. Visits are private to the user and kept in `rr.visits` and `rr.visit_items` (`backend/sql/006_visits.sql`, which also grants the backend identity `DELETE` on both). Without these tables the four routes answer `503`; refreshing a saved place still works.
- 
-+The page loads the visits beside the saved list, with the same waiting and the same "Try again", and the cards of "Been" once that tab is opened and a card is missing. Saving or deleting a visit is repeated 3 seconds after each `502` or `503`, always with the same id, and no new attempt starts once 90 seconds have passed; then the form stays open and offers "Save again". Closing the form ends the repeats, not an attempt already under way: that one may still be stored.
++The page loads the visits beside the saved list, with the same waiting and the same "Try again", and the cards of "Been" once that tab is opened and a card is missing. Saving or deleting a visit is repeated 3 seconds after each `502` or `503`, always with the same id. The form, or the delete question, is locked until that has succeeded or failed; after 90 seconds the page gives up, also on a request that was never answered, and the form offers "Save again".
 +
  Google's rules for showing Places data without a map: cards, the detail view and compare say "Google Maps", and a card photo names its author (`app/google-attribution.tsx`). A photo cached before `backend/sql/005_photo_credit.sql` has no author and is not shown until the place is fetched again. Apply the schema (`./scripts/apply-schema.sh`, `--dev` for local runs) before deploying or running a backend that reads these columns: without them the saved list fails and searches bypass the cache.
- 
- The schema scripts in `backend/sql/` are idempotent and applied by the owner before the first deploy with `./scripts/apply-schema.sh`: it needs `az login`, `SQL_SERVER` and `SQL_DATABASE` in the shell and the caller's IP on the SQL server firewall, and on macOS Homebrew OpenSSL (`brew install openssl@3`; the script checks that its `lib/libssl.3.dylib` exists, sets `DYLD_LIBRARY_PATH` to that folder for the one run of the virtualenv's Python, and stops with one line naming `brew install openssl@3` when it is missing: the SQL driver opens OpenSSL by a fixed path under a Homebrew folder that no longer holds openssl@3, and macOS drops `DYLD_*` variables when poetry's launcher starts, so the script does not go through `poetry run` there); `--dry-run` and `--check` need none of them, and `--verify` only reads. `003_backend_identity.sql` and the grants in `004_bookmarks.sql` and `006_visits.sql` need the signed-in user to be the server's Microsoft Entra admin. The apps never run DDL. With `--dev` the same scripts build `rr_dev` for local runs, without any grant, and `--verify --dev` fails if anyone has been given access to it.
 ````
 
 - [ ] **Step 3: commit**
@@ -3329,66 +3096,9 @@ Expected: no output.
 1. `./scripts/apply-schema.sh --dev`. This is the first time the SQL runs.
 2. Start the api (port 8000) and the web app as in `docs/development.md` ("A local run with the database" and the `npm run dev` line after it).
 3. Search for a place, save it, press `Rate a visit`, give stars, add a dish, save. Expected: "... moved from Want to try to Been." Press `Keep it there`: the place is on both tabs.
-4. Reload and open **Been**. Expected: the place with your stars and the date.
-5. Prove that the visits are in the database, and its lock. **Stop the api and start it again with the same command**: without `SQL_SERVER` and `SQL_DATABASE` it keeps visits in memory only, and they are gone after a restart. Then paste this. It saves one new visit twice at the same moment, for the place with your latest visit, and makes no Google call:
-
-```bash
-python3 - <<'PY'
-import json, sys, uuid
-from concurrent.futures import ThreadPoolExecutor
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
-
-API = "http://127.0.0.1:8000/api/visits"
-
-def call(body=None):
-    data = json.dumps(body).encode() if body else None
-    try:
-        with urlopen(Request(API, data, {"content-type": "application/json"}), timeout=120) as answer:
-            return answer.status, json.load(answer)
-    except HTTPError as error:
-        return error.code, error.read().decode(errors="replace")[:200]
-    except (URLError, TimeoutError) as error:
-        sys.exit(f"STOP: no answer from the api: {error}")
-
-def visits():
-    status, body = call()
-    if status != 200:
-        sys.exit(f"STOP: the api answered {status}: {body}")
-    return body["visits"]
-
-stored = visits()
-if not stored:
-    sys.exit("STOP: no visits after the restart, so the api runs without the database "
-             "(or no place was rated before the restart).")
-last = stored[0]
-visit_id = str(uuid.uuid4())
-
-def attempt(name):
-    items = [{"kind": "dish", "name": f"{name}{n}", "stars": 3} for n in range(1, 21)]
-    visit = {"id": visit_id, "placeId": last["placeId"], "visitedOn": last["visitedOn"],
-             "restaurant": None, "vibe": None, "staff": None, "service": None,
-             "note": "Lock test", "items": items}
-    return call({"isNew": True, "visit": visit})
-
-with ThreadPoolExecutor(2) as pool:
-    answers = list(pool.map(attempt, ["A", "B"]))
-print(f"remove it: curl -s {API}/delete -H 'content-type: application/json' -d '{{\"id\": \"{visit_id}\"}}'")
-statuses = [status for status, _ in answers]
-found = [v for v in visits() if v["id"] == visit_id]
-lines = [sorted({i["name"][0] for i in v["items"]}) + [len(v["items"])] for v in found]
-ok = statuses == [200, 200] and lines in ([["A", 20]], [["B", 20]])
-print("PASS" if ok else "FAIL", "statuses", statuses, "visits", len(found), "lines", lines)
-for status, body in answers:
-    if status != 200:
-        print(status, body)
-sys.exit(not ok)
-PY
-```
-
-   Expected: a `remove it` line, then `PASS statuses [200, 200] visits 1 lines [['A', 20]]`, or the same with `B`. `STOP: no visits after the restart ...` means that the api runs without the database: set both variables, then start again at step 3. One pass can be luck: run it three times, without another restart. Remove each test visit with the `curl` line it prints (answer: `{"id": ...}`), or with `Delete` on the visit with the note "Lock test". The place also leaves Want to try, as after any new visit.
-6. Reload, open the place, edit your visit, then delete it. Expected: the question with the visit's day first, then "No visits yet."
-7. Change something in the form and press Esc. Expected: "Discard what you entered?"
+4. Stop the api and start it again with the same command, then reload and open **Been**. Expected: the place with your stars and the date. If Been is empty, the api ran without `SQL_SERVER` and `SQL_DATABASE` and kept the visit in memory only.
+5. Reload, open the place, edit your visit, then delete it. Expected: the question first, then "No visits yet."
+6. Change something in the form and press Esc. Expected: "Discard what you entered?"
 
 ## What each test catches
 
@@ -3397,40 +3107,25 @@ PY
 | `uses the person's own day, on both sides of UTC` | today taken in UTC; a date shown a day early west of UTC (the module is loaded again after the time zone changes, because it builds its formatter once) |
 | `keeps the newest first, also for two visits on one day` | a second visit on one day sorted below the first |
 | `counts places, shows the latest stars given, ...` | stars of the latest visit even when it has none; Google calls before Been is opened |
-| `says when there are no visits, without asking for cards` | a request for cards nobody has |
 | `shows no count and no You line when the visits did not load, ...` | no way to load the visits again after a failure |
-| `loads only the cards again when only they failed` | `Try again` that loads the wrong list |
 | `reorders after an edit, keeps the place open ...` | the opened place vanishing with its last visit |
 | `refreshes a place that is rated but no longer saved` | no Refresh button, or an old card, on Been |
-| `moves the place from Want to try to Been ...` | the board jumping to Results when the list becomes empty; the keyboard focus lost with the card; `Keep it there` doing nothing |
-| `puts a place rated again first on Been, ...` | the message for a loaded list the place was not on |
-| `is not undone by lists that were asked for before the save ...` | an old list bringing the place back or hiding the new visit |
-| `shows the visit as stored, with the message inside the open place` | the draft kept instead of the answer; `Keep it there` out of reach of the keyboard |
+| `moves the place from Want to try to Been ...` | the board jumping to Results when the list becomes empty; the keyboard focus lost with the card; `Keep it there` doing nothing; a star or a dish made compulsory |
 | `edits without touching Want to try, and says when the visit is gone` | an edit that takes the place off the list; a deleted visit that stays visible |
-| `says when the place is not stored yet, ...` | a place the agent just found that cannot be rated on a second try |
-| `ignores the late answer of an older save, ...` | old text replacing new text; a deleted visit coming back on screen |
-| `says when deleting failed and deletes on the next try` | a failed delete that looks done |
+| `rates an open place, also when it was not stored yet on the first try` | a place the agent just found that cannot be rated on a second try; `Keep it there` out of reach of the keyboard |
+| `locks the delete question the same way, ...` | a delete question locked for ever; a failed delete that looks done; a second delete |
 | `closes only the form with Esc and gives the focus back` | one Esc closing form and place |
-| `keeps a reopened form and its text when the abandoned save of that visit lands` | typed text lost to an older save, also when the form of the same visit was opened again |
-| `does not bring back a visit found deleted when an older save answers` | a deleted visit coming back on screen after "This visit was deleted." |
 | `offers no rating on the chat's demo places` | a rate button on a demo card |
 | `says so on Been, then shows the visits without a click` | no waking line on Been |
-| `repeats a save answered 503 or 502 with the same id ...` | no repeat after the proxy's timeout; editing while saving |
-| `keeps everything typed after 90 seconds ...` | a form that closes or empties when saving fails |
-| `says that closing cannot take a save back, and stops repeating it` | a promise to discard what was already sent; a new attempt after the form is closed |
-| `saves what was entered: ...` | untrimmed names, lines in the wrong order, an empty note sent as text |
-| `saves a visit with only a date` | a star or a dish made compulsory |
+| `repeats a save answered 503 or 502 with the same id ...` | no repeat after the proxy's timeout; a second visit after a repeat |
+| `locks the form while a save is not answered, ends that after 90 seconds and keeps the text` | a form locked for ever; a form closed, changed or sent twice while saving; text lost after a failed save; the focus lost; "Saving…" not announced |
+| `saves what was entered: ...` | untrimmed names, lines in the wrong order, an empty note sent as text, empty lines sent (the api counts them) |
 | `blocks Save while a line has stars but no name` | stars stored without a dish |
 | `refuses no date and a future date, and takes today` | a future or empty date sent |
-| `still saves a stored visit dated tomorrow, as after a flight west` | a stored visit that can no longer be edited |
 | `stops at 40 lines` | a visit the api refuses |
-| `closes at once when nothing was changed, ...` | a needless question on every edit |
-| `asks before ... discards a changed form` (3) | text lost by `✕`, by Esc, by a click outside |
+| `asks before ✕, Esc or a click outside discards a changed form` | text lost by one of the three; the focus lost by a click outside |
 | `keeps the Tab key inside the form` | focus moving to the page behind |
-| `clears the selected star when it is pressed again, ...` | the wrong number of stars filled |
-| `is one Tab stop, moves with the arrow keys, ...` | stars out of reach of the keyboard; five Tab stops a row |
-| `reaches each of the three tabs with the arrow keys ...` | the last tab not wrapping to the first |
-| `tells two visits on one day apart and leaves out what has no stars` | two buttons with the same name; a delete question that does not say which visit; empty aspects listed |
+| `works with the keyboard: one Tab stop, arrow keys, Space clears` | stars out of reach of the keyboard; five Tab stops a row; stars that cannot be cleared |
 | `offers a rating for a place from Google, never for a demo place` | a rate button on an opened demo place |
 | Browser: `rate a place from Want to try, ...` | the page, proxy and api not fitting together over a reload |
 | Browser: `the three tabs and the rating form fit` | tabs, form or stars too wide or too small at 360 px |
@@ -3450,12 +3145,12 @@ PY
 | Rule 3: own time zone, no future date | `localDay`, `hint` |
 | Rule 5: place can be saved again, counts as newly saved | `setWanted` puts it first |
 | Rule 6: delete asks first; the last one takes the place off Been | `Question`, derived Been |
-| Rule 7: discard question, failed save keeps the form | `close`, `save` in `rating-sheet.tsx` |
+| Rule 7: discard question, locked while saving, failed save keeps the form | `close`, `save` in `rating-sheet.tsx` |
 | Rule 8: edit of a deleted visit | `VisitGone` |
-| Browser makes the id when the form opens; `isNew` kept on every retry | `newVisit` in `rate`, `untilAwake` |
+| Browser makes the id when the form opens; `isNew` kept on every retry | `newVisit` in `rate`, `writeUntilAwake` |
 | Refresh for rated places | `detail-overlay.tsx`, `refreshSaved` |
 | Loading, waking, failed; no count and no `You` line before that | `LoadState`, `byPlace` |
-| Save repeats for 90 seconds | `untilAwake` |
+| Save repeats for 90 seconds; the lock ends then; deleting locks too | `writeUntilAwake`, `Question` |
 | First tab unchanged | `tab` in `page.tsx` is untouched |
 | Radio groups, star names, thumb size | `stars.tsx` |
 | Name field bug; demo drafts, `alreadyRated`, `ScoreBar` gone; one empty dish line | `rating-sheet.tsx`, Task 3 |
@@ -3463,6 +3158,7 @@ PY
 ## Known limits
 
 - The api sends no creation time. When an edit moves a visit to a day that has another visit, the two can swap places at the next page load. If both have stars for the place, the `You` stars on its card can change with them.
-- No new attempt starts after 90 seconds, but the last one can take 60 more until the proxy gives up.
-- A save the page reported as failed can still be stored a little later. The page shows it after a reload; `Save again` uses the same id, so it never becomes a second visit.
+- After "Could not save your visit." the visit can still be stored when the last request got a `502` or no answer within the 90 seconds, or when it was just being stored as the api gave up. The page shows it after a reload; `Save again` uses the same id, so it never becomes a second visit.
+- The buttons of two visits on one day have the same name for a screen reader.
+- A visit dated tomorrow, as after a flight west, can be edited again only when that day has come, or with an earlier date.
 - A change made in a second browser tab or on another device shows here only after a reload.
