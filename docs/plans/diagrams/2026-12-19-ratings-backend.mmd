@@ -14,7 +14,7 @@ flowchart TB
     VSTORE["store/visits.py: in-memory and SQL visit stores"]
     BSTORE["store/bookmarks.py: delete_bookmark shared"]
     SEARCH["places/service.py: cards, refresh, drain (two comments change)"]
-    CACHE["store/cache.py and store/users.py: use run_transaction"]
+    CACHE["store/cache.py: uses run_transaction"]
     DB["store/database.py: run_transaction"]
   end
 

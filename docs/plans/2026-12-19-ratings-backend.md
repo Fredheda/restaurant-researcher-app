@@ -4,14 +4,14 @@
 
 - **Ticket:** RR-25
 - **Spec:** `../specs/2026-12-19-ratings.md`
-- **Status:** approved by the specialist (2026-12-19); open for the owner: a deleted visit that can come back (see "Known limits")
+- **Status:** simplified by owner decision (2026-12-20); specialist check pending
 - **Order:** first of two PRs. Branch from `main` after the docs PR merged. Run commands from the repo root unless they start with `cd backend`.
 
 ## TL;DR
 
 - Ships the server side of ratings: two tables (`006_visits.sql`), an in-memory and a SQL visit store, four `/api/visits` routes, and a refresh route that also accepts rated places.
 - Nothing changes on screen. The screens are PR 2.
-- 21 files, about 1,420 changed lines, half of them tests. 70 new test cases, all offline.
+- 20 files, about 1,240 changed lines, half of them tests. 50 new test cases, all offline.
 - No new dependency, infra or workflow change.
 - Owner actions: merge. No deploy for this PR alone. If something else must be deployed before PR 2, apply the live schema first (see "Owner steps").
 - Cost: none from this PR, because nothing calls the new routes yet. See below for PR 2.
@@ -48,7 +48,7 @@ flowchart TB
     VSTORE["store/visits.py: in-memory and SQL visit stores"]
     BSTORE["store/bookmarks.py: delete_bookmark shared"]
     SEARCH["places/service.py: cards, refresh, drain (two comments change)"]
-    CACHE["store/cache.py and store/users.py: use run_transaction"]
+    CACHE["store/cache.py: uses run_transaction"]
     DB["store/database.py: run_transaction"]
   end
 
@@ -89,10 +89,13 @@ flowchart TB
 
 ## Decisions
 
-1. **One transaction.** `SqlVisitStore.save` writes the visit, its lines and the removal from Want to try on one connection with one commit. `run_transaction` in `database.py` replaces the copies of that code in `cache.py`, `bookmarks.py` and `users.py`. The driver rolls back on a close without a commit (read in `mssql-python` 1.12.0, `Connection.close`).
+1. **One transaction.** `SqlVisitStore.save` writes the visit, its lines and the removal from Want to try on one connection with one commit. `run_transaction` in `database.py` replaces the copies of that code in `cache.py` and `bookmarks.py`; `users.py` keeps its own copy. The driver rolls back on a close without a commit (read in `mssql-python` 1.12.0, `Connection.close`).
 2. **The in-memory store** gets the in-memory bookmark store in its constructor and calls its `remove`. Neither method ever waits for anything, so no other request runs in between and the result is the same as a transaction.
-3. **The same id posted twice at once.** `save` and `delete` first read the visit's row `WITH (UPDLOCK, HOLDLOCK)`. For an id that does not exist yet this locks the key range, and two such locks (`RangeS-U`) exclude each other ([Microsoft's lock table](https://learn.microsoft.com/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide#key-range-locking)). The second save waits for the first commit, finds the row and replaces it. So: one visit, lines of one attempt, no key violation. If the wait passes 20 seconds the answer is `503` and the next retry works.
-4. **A late attempt loses.** `updated_at` holds the time the request arrived, taken before any waiting. An attempt older than the stored row changes nothing. Without this, a first attempt that was stuck while connecting could land after `Keep it there` or after an edit, and undo it. All requests go through one api replica, so one clock decides.
+3. **A save answered `503` is not stored afterwards.** The time limit cancels the waiting call but cannot stop its thread. `run_transaction(..., undo_if_cancelled=True)` notes the cancellation and checks it right before the commit: the thread then rolls back. Only the visit store's `save` and `delete` pass it. Searches, users and bookmarks keep today's behaviour: their late writes still land. What can still land: a commit under way at that very moment, and a request the web proxy gave up on with `502`.
+4. **No lock hints.** The primary key and the order of the writes are enough:
+   - *Two creates of one id:* the second insert waits for the first commit and then breaks the primary key. Its transaction rolls back, it answers `503`, and the browser's retry finds the visit and replaces it.
+   - *Two edits:* the `UPDATE` of the visit comes before its lines change, and its row lock is held until the commit. The second edit waits there, then replaces the first one's lines. The last save wins, with its own lines only.
+   - *An edit and a delete:* the edit counts as the earlier one, or one of the two rolls back with `503` and its retry gives the right answer.
 5. **Order of checks in `save`:** id of someone else or a missing visit on an edit (`404 not found`), then another `placeId` (`422`), then, only for a visit that does not exist yet, an unknown place (`404 unknown place`).
 6. **Refresh** asks for the saved places first and for the visit only when the place is not saved. A missing `rr.visits` therefore cannot break a saved place.
 7. **Visits and lines are read with one statement.** Two statements could pair a visit with the lines of its next version.
@@ -102,8 +105,8 @@ flowchart TB
 ## API contract for PR 2
 
 - `POST /api/visits` body: `{"isNew": bool, "visit": {id, placeId, visitedOn, restaurant, vibe, staff, service, note, items}}`. Every key is required, `null` where empty: a save replaces the whole visit, so a forgotten key must fail instead of erasing data.
-- The answer holds the visit that was sent, cleaned: id in lower case, names and note trimmed, an empty note as `null`, empty lines dropped. That is also what is stored, with one exception: an older attempt that lands after a newer one is discarded, yet answers `200` with its own visit. `GET /api/visits` shows the stored one.
-- A save that the page reported as failed can still be stored later by its thread. A new visit then also takes the place off Want to try.
+- The answer holds the visit as stored: id in lower case, names and note trimmed, an empty note as `null`, empty lines dropped.
+- `503` means: not stored, and not stored later either (Decision 3 has the two exceptions). The same id may be sent again at any time.
 
 | Answer | When |
 |---|---|
@@ -113,30 +116,30 @@ flowchart TB
 | `404 {"error": "unknown place"}` | new visit for a place the database does not have |
 | `422 {"error": "invalid <field>"}` | bad value; `invalid placeId` also for a move to another place |
 | `401` | no signed-in person |
-| `503 {"error": "visits unavailable"}` | database failing, waking, or silent for 20 seconds |
+| `503 {"error": "visits unavailable"}` | database failing, waking, or silent for 20 seconds; rarely, two saves of one new visit at the same moment |
 
 - Saving first waits, without a limit of its own, for the search's background save, as saving a bookmark does. The web proxy gives up after 60 seconds with `502 {"error": "service unavailable"}`. Repeat a save on `502` as well as on `503`.
 
 ## What was proven, and what was not
 
-Proven on 2026-12-19 in a scratch worktree of `main` at `aad4634`, by applying the code below task by task:
+Proven on 2026-12-20 in a scratch worktree of `main` at `aad4634`, by applying the code below task by task:
 
-- Each task's tests failed first as written below, then passed. At the end: 328 passed (258 before), `ruff check`, `ruff format --check` and `pyright` clean, deploy script tests passed.
-- The store tests run every case on both stores. The SQL store runs on SQLite (Python's own module) with the tables that `apply-schema.sh --dev` would create, so the column names, the checks, the foreign keys, the sort order, the commit and the rollback are exercised. The test also refuses a table name without its schema, which SQLite alone would accept.
-- 28 deliberate bugs, one at a time, each made at least one test fail (see "What each test catches").
+- Each task's tests failed first as written below, then passed. At the end: 308 passed (258 before), `ruff check`, `ruff format --check` and `pyright` clean, deploy script tests passed.
+- The store tests run on both stores, except the two that need a transaction or a thread. The SQL store runs on SQLite (Python's own module) with the tables that `apply-schema.sh --dev` would create, so the column names, the checks, the foreign keys, the sort order, the commit and the rollback are exercised.
+- 31 deliberate bugs, one at a time: 30 made at least one test fail. The one that did not: giving every store the rollback of a given-up call. The option is off by default, and no test guards that.
 - A local server on `127.0.0.1` gave the answers shown in Task 3, Step 7.
 
 Not proven, because it needs a real SQL Server:
 
 - That SQL Server accepts `006_visits.sql` and the queries. The owner's `--dev` run and local test before PR 2 merges are the first proof.
-- That the lock hints make two saves at once wait for each other. SQLite has no such hints; the test only checks that they are there. The owner's local run on `rr_dev` before PR 2 merges checks it: two parallel `POST /api/visits` with the same new id and different lines, then `GET /api/visits`. Expected: no `503`, one visit, and the lines of one attempt only.
+- Two saves of one visit at the same moment. Decision 4 is reasoned from how SQL Server locks rows and keys. SQLite locks the whole database, so it cannot show it.
 - The `DELETE` grant. Only the live check proves it.
 
 ## Task 1: one helper for a database transaction
 
-**Files:** modify `backend/app/store/database.py`, `backend/app/store/cache.py`, `backend/app/store/bookmarks.py`, `backend/app/store/users.py`
+**Files:** modify `backend/app/store/database.py`, `backend/app/store/cache.py`, `backend/app/store/bookmarks.py`
 
-**Produces:** `run_transaction(connect, work)` and `delete_bookmark(cur, schema, user_id, place_id)`. No behaviour changes, so the existing tests are the check.
+**Produces:** `run_transaction(connect, work, undo_if_cancelled=False)` and `delete_bookmark(cur, schema, user_id, place_id)`. No behaviour changes here, so the existing tests are the check. Nothing uses `undo_if_cancelled` yet; Task 2 tests it.
 
 - [ ] **Step 1: `database.py`**
 
@@ -144,12 +147,13 @@ Not proven, because it needs a real SQL Server:
 diff --git a/backend/app/store/database.py b/backend/app/store/database.py
 --- a/backend/app/store/database.py
 +++ b/backend/app/store/database.py
-@@ -8,14 +8,16 @@ A paused serverless database resumes on the first connect and fails that
+@@ -8,14 +8,17 @@ A paused serverless database resumes on the first connect and fails that
  attempt while it does, so `make_connect` retries the connect (never a query).
  """
  
 +import asyncio
  import logging
++import threading
  import time
  from collections.abc import Callable
 -from typing import Any
@@ -162,26 +166,37 @@ diff --git a/backend/app/store/database.py b/backend/app/store/database.py
  
  LIVE_SCHEMA = "rr"
  # Local runs only. The deployed apps' identity has no grant on it.
-@@ -90,3 +92,19 @@ def make_connect(
+@@ -90,3 +93,30 @@ def make_connect(
          return mssql_python.connect(conn_str)
  
      return with_retry(connect, is_transient_connect_error, sleep)
 +
 +
-+async def run_transaction(connect: Connect, work: Callable[[Any], T]) -> T:
++async def run_transaction(
++    connect: Connect, work: Callable[[Any], T], undo_if_cancelled: bool = False
++) -> T:
 +    """`work(cursor)` in one transaction, in a thread because the driver is
-+    synchronous. Closing without a commit rolls back."""
++    synchronous. Closing without a commit rolls back. A cancelled wait does not
++    stop the thread: with `undo_if_cancelled` it then rolls back, else it still
++    commits."""
++    cancelled = threading.Event()
 +
 +    def job() -> T:
 +        conn = connect()
 +        try:
 +            result = work(conn.cursor())
++            if undo_if_cancelled and cancelled.is_set():
++                raise TimeoutError("given up before the commit")
 +            conn.commit()
 +            return result
 +        finally:
 +            conn.close()
 +
-+    return await asyncio.to_thread(job)
++    try:
++        return await asyncio.to_thread(job)
++    except asyncio.CancelledError:
++        cancelled.set()
++        raise
 ````
 
 - [ ] **Step 2: `cache.py`**
@@ -361,85 +376,12 @@ diff --git a/backend/app/store/bookmarks.py b/backend/app/store/bookmarks.py
 +        )
 ````
 
-- [ ] **Step 4: `users.py`**
-
-````diff
-diff --git a/backend/app/store/users.py b/backend/app/store/users.py
---- a/backend/app/store/users.py
-+++ b/backend/app/store/users.py
-@@ -5,13 +5,12 @@ at most once a day, so a busy session costs one write a day, not one per
- request.
- """
- 
--import asyncio
- from collections.abc import Callable
- from dataclasses import dataclass, replace
- from datetime import UTC, datetime, timedelta
--from typing import Any, Protocol
-+from typing import Protocol
- 
--from app.store.database import Connect
-+from app.store.database import Connect, run_transaction
- 
- TOUCH_EVERY = timedelta(days=1)
- Clock = Callable[[], datetime]
-@@ -88,28 +87,23 @@ class SqlUserStore(_Throttled):
-     async def _upsert(self, principal: Principal, now: datetime) -> None:
-         stamp = now.replace(tzinfo=None)
- 
--        def job() -> None:
--            conn: Any = self._connect()
--            try:
--                conn.cursor().execute(
--                    f"MERGE {self._schema}.users WITH (HOLDLOCK) AS t"
--                    " USING (SELECT ? AS id) AS s"
--                    " ON t.id = s.id"
--                    " WHEN MATCHED THEN UPDATE SET display_name = ?, last_seen_at = ?"
--                    " WHEN NOT MATCHED THEN INSERT (id, display_name, created_at,"
--                    " last_seen_at) VALUES (?, ?, ?, ?);",
--                    (
--                        principal.id,
--                        principal.name,
--                        stamp,
--                        principal.id,
--                        principal.name,
--                        stamp,
--                        stamp,
--                    ),
--                )
--                conn.commit()
--            finally:
--                conn.close()
--
--        await asyncio.to_thread(job)
-+        await run_transaction(
-+            self._connect,
-+            lambda cur: cur.execute(
-+                f"MERGE {self._schema}.users WITH (HOLDLOCK) AS t"
-+                " USING (SELECT ? AS id) AS s"
-+                " ON t.id = s.id"
-+                " WHEN MATCHED THEN UPDATE SET display_name = ?, last_seen_at = ?"
-+                " WHEN NOT MATCHED THEN INSERT (id, display_name, created_at,"
-+                " last_seen_at) VALUES (?, ?, ?, ?);",
-+                (
-+                    principal.id,
-+                    principal.name,
-+                    stamp,
-+                    principal.id,
-+                    principal.name,
-+                    stamp,
-+                    stamp,
-+                ),
-+            ),
-+        )
-````
-
-- [ ] **Step 5: run**
+- [ ] **Step 4: run**
 
 Run: `cd backend && poetry install && poetry run pytest -q`
 Expected: `258 passed`.
 
-- [ ] **Step 6: commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git add backend/app/store
@@ -456,8 +398,9 @@ git commit -m "RR-25: share one transaction helper between the SQL stores"
 - [ ] **Step 1: the store tests.** Create `backend/tests/store/test_visits.py`:
 
 ```python
-import re
+import asyncio
 import sqlite3
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -484,7 +427,6 @@ from tests.fakes import gplace
 from tools.apply_schema import SQL_DIR, dev_plan, load_plan
 
 T0 = datetime(2026, 12, 19, 20, 0, tzinfo=UTC)
-LOCK = " WITH (UPDLOCK, HOLDLOCK)"
 PLACES = ("p1", "p2", "p3")
 
 NEGRONI = VisitItem("cocktail", "Negroni", 5)
@@ -547,50 +489,12 @@ def memory_world() -> World:
     return World(InMemoryVisitStore(places, bookmarks), bookmarks, save_again)
 
 
-class SqliteCursor:
-    """Runs the store's queries on SQLite, which has no lock hints."""
-
-    def __init__(self, cursor: sqlite3.Cursor, log: list[str]) -> None:
-        self._cursor = cursor
-        self._log = log
-
-    def execute(self, sql: str, parameters: tuple = ()) -> None:
-        # SQLite would also find a table without its schema; SQL Server would not.
-        for table in re.findall(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+([^\s(]+)", sql):
-            assert table.startswith(f"{DEV_SCHEMA}."), sql
-        self._log.append(sql)
-        self._cursor.execute(sql.replace(LOCK, ""), parameters)
-
-    def fetchone(self) -> Any:
-        return self._cursor.fetchone()
-
-    def fetchall(self) -> list[Any]:
-        return self._cursor.fetchall()
-
-
-class SqliteConnection:
-    def __init__(self, conn: sqlite3.Connection, log: list[str]) -> None:
-        self._conn = conn
-        self._log = log
-
-    def cursor(self) -> SqliteCursor:
-        return SqliteCursor(self._conn.cursor(), self._log)
-
-    def commit(self) -> None:
-        self._log.append("COMMIT")
-        self._conn.commit()
-
-    def close(self) -> None:
-        self._conn.close()
-
-
 class SqlDatabase:
     """The tables of `backend/sql/`, renamed to rr_dev as `--dev` does."""
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder
-        self.log: list[str] = []
-        with self._open() as conn:
+        with self.connect() as conn:
             for _, batches in dev_plan(load_plan(SQL_DIR)):
                 for batch in batches:
                     if "CREATE TABLE" in batch:
@@ -609,7 +513,7 @@ class SqlDatabase:
         self.save_again()
 
     def save_again(self) -> None:
-        with self._open() as conn:
+        with self.connect() as conn:
             conn.executemany(
                 f"INSERT INTO {DEV_SCHEMA}.bookmarks VALUES (?, 'p1', ?)"
                 " ON CONFLICT DO NOTHING",
@@ -617,16 +521,13 @@ class SqlDatabase:
             )
         conn.close()
 
-    def _open(self) -> sqlite3.Connection:
+    def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(
             self._folder / "main.db", detect_types=sqlite3.PARSE_DECLTYPES
         )
         conn.execute(f"ATTACH DATABASE '{self._folder / 'schema.db'}' AS {DEV_SCHEMA}")
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
-
-    def connect(self) -> SqliteConnection:
-        return SqliteConnection(self._open(), self.log)
 
 
 @pytest.fixture
@@ -694,12 +595,29 @@ async def test_a_retry_updates_the_visit_and_clears_want_to_try_again(
     assert await w.wanted() == []
 
 
-async def test_an_edit_replaces_everything_and_leaves_want_to_try(w: World) -> None:
+async def test_an_edit_replaces_only_that_visit_and_leaves_want_to_try(
+    w: World,
+) -> None:
+    await w.save(visit("other", day=20))
     await w.save(visit())
     w.save_again()
     edited = visit(day=2, restaurant=None, note=None, items=(RAMEN,))
     assert await w.save(edited, is_new=False, minutes=1) == "saved"
-    assert await w.visits.visits("alice") == [edited]
+    assert await w.visits.visits("alice") == [visit("other", day=20), edited]
+    assert await w.wanted() == ["p1"]
+
+
+async def test_delete_removes_only_that_visit(w: World) -> None:
+    await w.save(visit("a"))
+    await w.save(visit("b"), minutes=1)
+    await w.visits.delete("alice", "a")
+    assert await w.visits.visits("alice") == [visit("b")]
+
+
+async def test_a_visit_cannot_move_to_another_place(w: World) -> None:
+    await w.save(visit(place="p2"))
+    assert await w.save(visit(place="p1"), minutes=1) == "other place"
+    assert await w.visits.visits("alice") == [visit(place="p2")]
     assert await w.wanted() == ["p1"]
 
 
@@ -723,28 +641,9 @@ async def test_an_id_of_someone_else_changes_nothing(w: World, is_new: bool) -> 
     assert await w.wanted("bob") == ["p1"]
 
 
-@pytest.mark.parametrize("is_new", [True, False])
-async def test_a_visit_cannot_move_to_another_place(w: World, is_new: bool) -> None:
-    await w.save(visit(place="p2"))
-    moved = visit(place="p1")
-    assert await w.save(moved, is_new, minutes=1) == "other place"
-    assert await w.visits.visits("alice") == [visit(place="p2")]
-    assert await w.wanted() == ["p1"]
-
-
 async def test_a_visit_to_an_unknown_place_is_refused(w: World) -> None:
     assert await w.save(visit(place="nope")) == "unknown place"
     assert await w.ids() == []
-
-
-async def test_an_attempt_that_lands_after_a_newer_one_changes_nothing(
-    w: World,
-) -> None:
-    await w.save(visit(note="second"), minutes=1)
-    w.save_again()
-    assert await w.save(visit(note="first"), minutes=0) == "saved"
-    assert await w.visits.visits("alice") == [visit(note="second")]
-    assert await w.wanted() == ["p1"]
 
 
 async def test_a_rated_place_is_found_for_its_visitor_only(w: World) -> None:
@@ -753,19 +652,6 @@ async def test_a_rated_place_is_found_for_its_visitor_only(w: World) -> None:
     assert found is not None and found.place.id == "p1"
     assert await w.visits.rated("alice", "p2") is None
     assert await w.visits.rated("bob", "p1") is None
-
-
-async def test_delete_removes_one_visit_and_its_lines(
-    database: SqlDatabase,
-) -> None:
-    w = sql_world(database)
-    await w.save(visit("a"))
-    await w.save(visit("b"), minutes=1)
-    await w.visits.delete("alice", "a")
-    assert await w.visits.visits("alice") == [visit("b")]
-    cursor = database.connect().cursor()
-    cursor.execute(f"SELECT DISTINCT visit_id FROM {DEV_SCHEMA}.visit_items")
-    assert cursor.fetchall() == [("b",)]
 
 
 async def test_a_save_that_fails_on_the_last_line_changes_nothing(
@@ -781,26 +667,36 @@ async def test_a_save_that_fails_on_the_last_line_changes_nothing(
     assert await w.wanted() == ["p1"]
 
 
-@pytest.mark.parametrize("field", ["restaurant", "vibe", "staff", "service"])
-@pytest.mark.parametrize("stars", [0, 6])
-async def test_the_table_refuses_stars_outside_1_to_5(
-    database: SqlDatabase, field: str, stars: int
-) -> None:
-    changes: dict[str, Any] = {field: stars}
-    with pytest.raises(sqlite3.IntegrityError):
-        await sql_world(database).save(visit(**changes))
-
-
-async def test_save_and_delete_lock_the_visit_first_and_commit_once(
-    database: SqlDatabase,
+@pytest.mark.parametrize("call", ["save", "delete"])
+async def test_a_call_that_was_given_up_changes_nothing(
+    database: SqlDatabase, call: str
 ) -> None:
     w = sql_world(database)
-    for work in (w.save(visit()), w.visits.delete("alice", "v1")):
-        database.log.clear()
-        await work
-        assert f"{DEV_SCHEMA}.visits{LOCK} WHERE id = ?" in database.log[0]
-        assert database.log.count("COMMIT") == 1
-        assert database.log[-1] == "COMMIT"
+    await w.save(visit())
+    w.save_again()
+    awake = threading.Event()
+
+    def connect_when_awake() -> sqlite3.Connection:
+        awake.wait()
+        return database.connect()
+
+    waking = SqlVisitStore(connect_when_awake, DEV_SCHEMA)
+    work = (
+        waking.save("alice", visit(note="late"), True, at(1))
+        if call == "save"
+        else waking.delete("alice", "v1")
+    )
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(work, 0.05)
+    awake.set()
+    await asyncio.get_running_loop().shutdown_default_executor()
+
+    conn = database.connect()
+    notes = conn.execute(f"SELECT note FROM {DEV_SCHEMA}.visits").fetchall()
+    wanted = conn.execute(f"SELECT user_id FROM {DEV_SCHEMA}.bookmarks").fetchall()
+    conn.close()
+    assert notes == [("By the window",)]
+    assert sorted(wanted) == [("alice",), ("bob",)]
 ```
 
 - [ ] **Step 2: the pinned file list and batch count**
@@ -948,8 +844,7 @@ class VisitStore(Protocol):
     ) -> SaveOutcome:
         """Create or replace one visit. With `is_new` the place also leaves
         Want to try; without it a missing visit is "no visit", as is an id of
-        someone else. `now` is when the request arrived: an attempt that lands
-        after a newer one changes nothing."""
+        someone else. A cancelled save stores nothing."""
         ...
 
     async def delete(self, user_id: str, visit_id: str) -> None: ...
@@ -960,7 +855,6 @@ class _Row:
     user_id: str
     visit: Visit
     created_at: datetime
-    updated_at: datetime
 
 
 class InMemoryVisitStore:
@@ -996,15 +890,13 @@ class InMemoryVisitStore:
                 return "no visit"
             if visit.place_id not in self._places:
                 return "unknown place"
-            self._rows[visit.id] = _Row(user_id, visit, now, now)
+            self._rows[visit.id] = _Row(user_id, visit, now)
         else:
             if row.user_id != user_id:
                 return "no visit"
             if row.visit.place_id != visit.place_id:
                 return "other place"
-            if row.updated_at > now:
-                return "saved"
-            self._rows[visit.id] = replace(row, visit=visit, updated_at=now)
+            self._rows[visit.id] = replace(row, visit=visit)
         if is_new:
             await self._bookmarks.remove(user_id, visit.place_id)
         return "saved"
@@ -1073,16 +965,6 @@ class SqlVisitStore:
 
         return await run_transaction(self._connect, work)
 
-    def _lock(self, cur: Any, visit_id: str) -> Any:
-        # Held until the commit, also when the id does not exist yet: a second
-        # save of the same id waits here and then finds the first one's row.
-        cur.execute(
-            f"SELECT user_id, place_id, updated_at FROM {self._schema}.visits"
-            " WITH (UPDLOCK, HOLDLOCK) WHERE id = ?",
-            (visit_id,),
-        )
-        return cur.fetchone()
-
     async def save(
         self, user_id: str, visit: Visit, is_new: bool, now: datetime
     ) -> SaveOutcome:
@@ -1098,7 +980,11 @@ class SqlVisitStore:
         )
 
         def work(cur: Any) -> SaveOutcome:
-            row = self._lock(cur, visit.id)
+            cur.execute(
+                f"SELECT user_id, place_id FROM {self._schema}.visits WHERE id = ?",
+                (visit.id,),
+            )
+            row = cur.fetchone()
             if row is None:
                 if not is_new:
                     return "no visit"
@@ -1120,15 +1006,18 @@ class SqlVisitStore:
                     return "no visit"
                 if row[1] != visit.place_id:
                     return "other place"
-                if row[2] > stamp:
-                    return "saved"
+                # First, so that a second edit of this visit waits here until the
+                # commit and cannot mix its lines with these.
                 cur.execute(
                     f"UPDATE {self._schema}.visits SET visited_on = ?,"
                     " restaurant = ?, vibe = ?, staff = ?, service = ?, note = ?,"
                     " updated_at = ? WHERE id = ? AND user_id = ?",
                     (*values, visit.id, user_id),
                 )
-                self._delete_items(cur, visit.id)
+                cur.execute(
+                    f"DELETE FROM {self._schema}.visit_items WHERE visit_id = ?",
+                    (visit.id,),
+                )
             for position, item in enumerate(visit.items):
                 cur.execute(
                     f"INSERT INTO {self._schema}.visit_items"
@@ -1140,31 +1029,27 @@ class SqlVisitStore:
                 delete_bookmark(cur, self._schema, user_id, visit.place_id)
             return "saved"
 
-        return await run_transaction(self._connect, work)
-
-    def _delete_items(self, cur: Any, visit_id: str) -> None:
-        cur.execute(
-            f"DELETE FROM {self._schema}.visit_items WHERE visit_id = ?", (visit_id,)
-        )
+        return await run_transaction(self._connect, work, undo_if_cancelled=True)
 
     async def delete(self, user_id: str, visit_id: str) -> None:
         def work(cur: Any) -> None:
-            row = self._lock(cur, visit_id)
-            if row is None or row[0] != user_id:
-                return
-            self._delete_items(cur, visit_id)
+            cur.execute(
+                f"DELETE FROM {self._schema}.visit_items WHERE visit_id IN"
+                f" (SELECT id FROM {self._schema}.visits WHERE id = ? AND user_id = ?)",
+                (visit_id, user_id),
+            )
             cur.execute(
                 f"DELETE FROM {self._schema}.visits WHERE id = ? AND user_id = ?",
                 (visit_id, user_id),
             )
 
-        await run_transaction(self._connect, work)
+        await run_transaction(self._connect, work, undo_if_cancelled=True)
 ```
 
 - [ ] **Step 6: run, expect green**
 
 Run: `cd backend && poetry run pytest tests/store/test_visits.py tests/test_apply_schema.py -q && poetry run pytest -q`
-Expected: `88 passed`, then `295 passed`.
+Expected: `78 passed`, then `285 passed`.
 
 - [ ] **Step 7: the schema tool reads the file (offline)**
 
@@ -1193,8 +1078,7 @@ git commit -m "RR-25: add the visit tables and their store"
 
 ```python
 import asyncio
-import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -1312,20 +1196,17 @@ class HangingVisits(InMemoryVisitStore):
 
 async def test_a_visit_moves_the_place_from_want_to_try_to_been() -> None:
     h = Harness()
-    h.places.places = [gplace("p1", photo="places/p1/photos/a"), gplace("p2")]
     async with h.client() as c:
         await search(c)
         await set_saved(c, "p1", True)
-        h.places.photo_calls.clear()
 
         r = await save(c, visit())
 
         assert (r.status_code, r.json()) == (200, {"visit": visit()})
         assert await listed(c) == [visit()]
         assert await saved_ids(c) == []
-        assert h.places.photo_calls == []
         places = (await c.get("/api/visits/places", headers=ALICE)).json()["places"]
-        assert [(p["id"], p["source"]) for p in places] == [("p1", "google")]
+        assert [p["id"] for p in places] == ["p1"]
 
         r = await delete(c, V1)
 
@@ -1339,29 +1220,6 @@ async def test_rating_right_after_a_search_waits_for_the_search_to_be_stored() -
         await search(c)
         assert "p1" not in h.cache.places
         assert (await save(c, visit())).status_code == 200
-
-
-async def test_a_save_counts_from_when_its_request_arrived(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = [NOW]
-    stamps: list[datetime] = []
-
-    class RecordingVisits(InMemoryVisitStore):
-        async def save(self, user_id: str, visit: Visit, is_new: bool, now: datetime):
-            stamps.append(now)
-            return "saved"
-
-    async def slow_drain() -> None:
-        clock[0] += timedelta(minutes=1)
-
-    h = Harness()
-    h.services.visits = RecordingVisits({}, h.bookmarks)
-    monkeypatch.setattr(visit_routes, "utcnow", lambda: clock[0])
-    monkeypatch.setattr(h.services.search, "drain", slow_drain)
-    async with h.client() as c:
-        assert (await save(c, visit())).status_code == 200
-    assert stamps == [NOW]
 
 
 async def test_each_refusal_has_its_own_answer() -> None:
@@ -1395,39 +1253,20 @@ async def test_deleting_the_visit_of_someone_else_looks_like_a_repeated_delete()
 
 async def test_text_is_trimmed_and_empty_lines_are_dropped() -> None:
     h = Harness()
-    empty = {"kind": "dish", "name": "  ", "stars": None}
-    full = [{"kind": "dish", "name": f"Dish {n}", "stars": 1} for n in range(40)]
-    sent = visit(
-        id=V1.upper(),
-        note="  ",
-        items=[empty, {"kind": "dish", "name": " Gyoza ", "stars": 5}, *full[1:]],
-    )
+    lines = [
+        {"kind": "dish", "name": "  ", "stars": None},
+        {"kind": "dish", "name": " Gyoza ", "stars": 5},
+    ]
     async with h.client() as c:
         await search(c)
-        r = await save(c, sent)
-    stored = r.json()["visit"]
-    assert (stored["id"], stored["note"]) == (V1, None)
-    assert stored["items"][0] == {"kind": "dish", "name": "Gyoza", "stars": 5}
-    assert len(stored["items"]) == 40
-
-
-async def test_half_an_emoji_is_dropped_instead_of_failing_the_save() -> None:
-    h = Harness()
-    line = {"kind": "dish", "name": "Pie \ud83c", "stars": 5}
-    async with h.client() as c:
-        await search(c)
-        body = {"isNew": True, "visit": visit(note="Great \ud83d", items=[line])}
-        # httpx cannot send a lone surrogate itself; a browser escapes it.
-        headers = {**ALICE, "content-type": "application/json"}
-        r = await c.post("/api/visits", content=json.dumps(body), headers=headers)
-    assert r.status_code == 200
-    stored = r.json()["visit"]
-    assert (stored["note"], stored["items"][0]["name"]) == ("Great", "Pie")
+        stored = (await save(c, visit(note="  ", items=lines))).json()["visit"]
+    assert stored["note"] is None
+    assert stored["items"] == [{"kind": "dish", "name": "Gyoza", "stars": 5}]
 
 
 @pytest.mark.parametrize(
     ("day", "status"),
-    [("2026-12-20", 200), ("2026-12-21", 422), ("1999-01-01", 200)],
+    [("2026-12-20", 200), ("2026-12-21", 422)],
 )
 async def test_a_visit_is_at_most_one_day_after_the_utc_date(
     day: str, status: int
@@ -1450,21 +1289,15 @@ def line(**changes: Any) -> dict[str, Any]:
     [
         (visit(id="not-a-uuid"), "id"),
         (visit(placeId=""), "placeId"),
-        (visit(visitedOn="2026-12-14T00:00:00"), "visitedOn"),
         (visit(visitedOn="2026-02-30"), "visitedOn"),
-        (visit(visitedOn=0), "visitedOn"),
         (visit(restaurant=0), "restaurant"),
-        (visit(vibe=6), "vibe"),
-        (visit(staff=4.5), "staff"),
-        (visit(service=True), "service"),
+        (visit(service=6), "service"),
         (without("vibe"), "vibe"),
-        (without("items"), "items"),
         (visit(note="x" * 2001), "note"),
         (visit(items=line()["items"] * 41), "items"),
         (visit(**line(kind="wine")), "kind"),
         (visit(**line(name="x" * 201)), "name"),
         (visit(**line(name=" ")), "name"),
-        (visit(**line(stars=6)), "stars"),
     ],
 )
 async def test_an_invalid_visit_is_422_naming_the_field(
@@ -1513,16 +1346,6 @@ async def test_a_rated_place_can_be_refreshed_by_its_visitor_only() -> None:
         r = await refresh(c, "p1")
     assert r.status_code == 200
     assert r.json()["place"]["overview"]["rating"] == 3.1
-
-
-async def test_a_saved_place_is_refreshed_without_the_visits_table() -> None:
-    h = Harness()
-    h.services.visits = BrokenVisits()
-    async with h.client() as c:
-        await search(c)
-        await set_saved(c, "p1", True)
-        h.places.details = gplace("p1")
-        assert (await refresh(c, "p1")).status_code == 200
 ```
 
 - [ ] **Step 2: the existing test setups**
@@ -1651,7 +1474,7 @@ Expected: first `ImportError: cannot import name 'visits' from 'app.api'`, `1 er
 - `GET /api/visits/places` returns `{places}`: the visited places as cards, the
   latest visit first.
 - `POST /api/visits` `{isNew, visit}` creates or replaces one visit and returns
-  `{visit}` with its texts trimmed. The browser makes the id and sends `isNew: true` with
+  `{visit}` as stored. The browser makes the id and sends `isNew: true` with
   every attempt to save a new visit, so a retry never adds a second one. 404
   `not found` for an edit of a visit that is gone or an id of someone else, 404
   `unknown place`, 422 `invalid placeId` for a move to another place.
@@ -1663,7 +1486,6 @@ visit, so a forgotten key would erase what was stored.
 
 import asyncio
 import logging
-import re
 from datetime import date, timedelta
 from typing import Annotated, Any
 from uuid import UUID
@@ -1673,7 +1495,6 @@ from fastapi.responses import JSONResponse
 from pydantic import (
     AfterValidator,
     BaseModel,
-    BeforeValidator,
     Field,
     StrictBool,
     StringConstraints,
@@ -1686,8 +1507,6 @@ from app.store.cache import utcnow
 from app.store.users import Principal
 from app.store.visits import ItemKind, Visit, VisitItem
 
-MAX_ITEMS = 40
-
 logger = logging.getLogger(__name__)
 
 REFUSALS = {
@@ -1697,35 +1516,16 @@ REFUSALS = {
 }
 
 
-def _whole_characters(value: object) -> object:
-    """Without half an emoji, which a browser's length limit can leave behind
-    and neither the database nor the answer can encode."""
-    if isinstance(value, str):
-        return value.encode("utf-8", "ignore").decode("utf-8")
-    return value
-
-
-def _visit_day(value: object) -> date:
-    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        raise ValueError("expected YYYY-MM-DD")
-    day = date.fromisoformat(value)
+def _not_in_the_future(day: date) -> date:
     # Somewhere it is already tomorrow; the server does not know the time zone.
     if day > utcnow().date() + timedelta(days=1):
         raise ValueError("in the future")
     return day
 
 
-Stars = Annotated[int, Field(strict=True, ge=1, le=5)]
-Name = Annotated[
-    str,
-    BeforeValidator(_whole_characters),
-    StringConstraints(strip_whitespace=True, max_length=200),
-]
-Note = Annotated[
-    str,
-    BeforeValidator(_whole_characters),
-    StringConstraints(strip_whitespace=True, max_length=2000),
-]
+Stars = Annotated[int, Field(ge=1, le=5)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
 class ItemBody(BaseModel):
@@ -1741,23 +1541,16 @@ class ItemBody(BaseModel):
         return name
 
 
-def _filled(items: list[ItemBody]) -> list[ItemBody]:
-    kept = [item for item in items if item.name]
-    if len(kept) > MAX_ITEMS:
-        raise ValueError("too many lines")
-    return kept
-
-
 class VisitBody(BaseModel):
     id: UUID
     placeId: Annotated[str, StringConstraints(min_length=1, max_length=300)]
-    visitedOn: Annotated[date, BeforeValidator(_visit_day)]
+    visitedOn: Annotated[date, AfterValidator(_not_in_the_future)]
     restaurant: Stars | None
     vibe: Stars | None
     staff: Stars | None
     service: Stars | None
     note: Note | None
-    items: Annotated[list[ItemBody], AfterValidator(_filled)]
+    items: Annotated[list[ItemBody], Field(max_length=40)]
 
     def to_visit(self) -> Visit:
         return Visit(
@@ -1769,7 +1562,9 @@ class VisitBody(BaseModel):
             staff=self.staff,
             service=self.service,
             note=self.note or None,
-            items=tuple(VisitItem(i.kind, i.name, i.stars) for i in self.items),
+            items=tuple(
+                VisitItem(i.kind, i.name, i.stars) for i in self.items if i.name
+            ),
         )
 
 
@@ -1826,14 +1621,13 @@ def add_visit_routes(router: APIRouter, services: Services, signed_in: Any) -> N
 
     @router.post("/visits")
     async def save_visit(body: SaveVisitRequest, principal: Principal = signed_in):
-        now = utcnow()
         visit = body.visit.to_visit()
         try:
             # A search saves its place rows in the background; wait, so a
             # rating right after the answer finds the row.
             await services.search.drain()
             outcome = await asyncio.wait_for(
-                services.visits.save(principal.id, visit, body.isNew, now),
+                services.visits.save(principal.id, visit, body.isNew, utcnow()),
                 services.store_timeout_s,
             )
         except Exception as error:  # noqa: BLE001
@@ -2044,7 +1838,7 @@ diff --git a/backend/app/places/service.py b/backend/app/places/service.py
 - [ ] **Step 6: run, expect green, then all backend checks**
 
 Run: `cd backend && poetry run pytest tests/api/test_visits.py -q && poetry run pytest -q && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright`
-Expected: `33 passed`; `328 passed`; `All checks passed!`; `50 files already formatted`; `0 errors, 0 warnings, 0 informations`.
+Expected: `23 passed`; `308 passed`; `All checks passed!`; `50 files already formatted`; `0 errors, 0 warnings, 0 informations`.
 
 - [ ] **Step 7: try it locally.** No database and no Google call; the key is a dummy. Start the server as a background task:
 
@@ -2109,7 +1903,7 @@ diff --git a/docs/development.md b/docs/development.md
 -Saved places ("Want to try"): `GET /api/bookmarks` returns the signed-in user's saved places as cards, newest saved first; `POST /api/bookmarks` with `{"placeId": "...", "saved": true|false}` saves or removes one place (idempotent; `404` for a place no search has returned yet, `503` when the database fails or does not answer within 20 seconds). While the list answers `503`, the page says "Waking up your saved places…" and loads it again 3 seconds after each `503`; it starts no new load once 90 seconds have passed since the first, then shows the error with "Try again". The list is private to the user and kept in `rr.bookmarks` (`backend/sql/004_bookmarks.sql`, which also grants the backend identity `DELETE` on that table). Run `./scripts/apply-schema.sh` before deploying a backend that serves it: without the table both routes answer `503`. A save first waits for the background saves of searches in the same process, so a tap right after a search finds its place row; while the database resumes after a pause, a save therefore waits for it (the connect retry, about 36 seconds of waits plus each attempt's login time), then up to 20 seconds for the store; the web app gives up after 60 seconds and rolls the button back, and the write still lands. A call answered `503` after the limit may still be written later by its thread; the page shows the server's list again on its next load. `POST /api/bookmarks/refresh` with `{"placeId": "..."}` fetches one saved place from Google Place Details again and returns `{"place": card}` (`404` unless the user has saved it, `503` when Google or the database fails); each call is billed. A card whose photo lookup failed carries `"photoUnavailable": true` instead of `photo`, so a refresh keeps the photo already shown; the api logs `photo lookup failed: <reason>` (for a refusal, the HTTP status) and asks Google for that photo again after 5 minutes.
 +Saved places ("Want to try"): `GET /api/bookmarks` returns the signed-in user's saved places as cards, newest saved first; `POST /api/bookmarks` with `{"placeId": "...", "saved": true|false}` saves or removes one place (idempotent; `404` for a place no search has returned yet, `503` when the database fails or does not answer within 20 seconds). While the list answers `503`, the page says "Waking up your saved places…" and loads it again 3 seconds after each `503`; it starts no new load once 90 seconds have passed since the first, then shows the error with "Try again". The list is private to the user and kept in `rr.bookmarks` (`backend/sql/004_bookmarks.sql`, which also grants the backend identity `DELETE` on that table). Run `./scripts/apply-schema.sh` before deploying a backend that serves it: without the table both routes answer `503`. A save first waits for the background saves of searches in the same process, so a tap right after a search finds its place row; while the database resumes after a pause, a save therefore waits for it (the connect retry, about 36 seconds of waits plus each attempt's login time), then up to 20 seconds for the store; the web app gives up after 60 seconds and rolls the button back, and the write still lands. A call answered `503` after the limit may still be written later by its thread; the page shows the server's list again on its next load. `POST /api/bookmarks/refresh` with `{"placeId": "..."}` fetches one saved or visited place from Google Place Details again and returns `{"place": card}` (`404` unless the user has saved or visited it, `503` when Google or the database fails); each call is billed. A card whose photo lookup failed carries `"photoUnavailable": true` instead of `photo`, so a refresh keeps the photo already shown; the api logs `photo lookup failed: <reason>` (for a refusal, the HTTP status) and asks Google for that photo again after 5 minutes.
 +
-+Visits: `GET /api/visits` returns the signed-in user's visits with their dishes and cocktails, latest visit date first; `GET /api/visits/places` returns the visited places as cards and makes one Google photo call per card whose photo is not cached. `POST /api/visits` with `{"isNew": true|false, "visit": {...}}` creates or replaces one visit; the fields are listed in `backend/app/api/visits.py`, and every one must be present, `null` where empty. The browser makes the visit's UUID and sends `isNew: true` with every attempt to save a new visit: a retry after a `503` updates the same visit, also while the first attempt is still running, and an attempt that lands after a newer one changes nothing (it answers `200` with the visit it sent, while the newer one stays stored). A save that the page reported as failed can still be stored later by its thread; a new visit then also takes the place off "Want to try". A new visit also takes the place off "Want to try", in the same transaction. An edit (`isNew: false`) leaves that list alone and answers `404 {"error": "not found"}` when the visit is gone. `POST /api/visits/delete` with `{"id": "..."}` deletes one visit and may be repeated. An attempt to create a visit that is still running when the user deletes that visit can bring it back; deleting again removes it. All four routes answer `503 {"error": "visits unavailable"}` when the database fails or does not answer within 20 seconds. Visits are private to the user and kept in `rr.visits` and `rr.visit_items` (`backend/sql/006_visits.sql`, which also grants the backend identity `DELETE` on both). Without these tables the four routes answer `503`; refreshing a saved place still works.
++Visits: `GET /api/visits` returns the signed-in user's visits with their dishes and cocktails, latest visit date first; `GET /api/visits/places` returns the visited places as cards and makes one Google photo call per card whose photo is not cached. `POST /api/visits` with `{"isNew": true|false, "visit": {...}}` creates or replaces one visit; the fields are listed in `backend/app/api/visits.py`, and every one must be present, `null` where empty. The browser makes the visit's UUID and sends `isNew: true` with every attempt to save a new visit: a retry after a `503` creates or updates the same visit. A save or delete answered `503` after the time limit changes nothing later: its thread rolls back (only a commit under way at that moment, or a request the web proxy gave up on with `502`, can still land). Two saves of the same new visit at once can give one of them a `503`; its retry replaces the visit. A new visit also takes the place off "Want to try", in the same transaction. An edit (`isNew: false`) leaves that list alone and answers `404 {"error": "not found"}` when the visit is gone. `POST /api/visits/delete` with `{"id": "..."}` deletes one visit and may be repeated. All four routes answer `503 {"error": "visits unavailable"}` when the database fails or does not answer within 20 seconds. Visits are private to the user and kept in `rr.visits` and `rr.visit_items` (`backend/sql/006_visits.sql`, which also grants the backend identity `DELETE` on both). Without these tables the four routes answer `503`; refreshing a saved place still works.
  
  Google's rules for showing Places data without a map: cards, the detail view and compare say "Google Maps", and a card photo names its author (`app/google-attribution.tsx`). A photo cached before `backend/sql/005_photo_credit.sql` has no author and is not shown until the place is fetched again. Apply the schema (`./scripts/apply-schema.sh`, `--dev` for local runs) before deploying or running a backend that reads these columns: without them the saved list fails and searches bypass the cache.
  
@@ -2159,44 +1953,41 @@ git commit -m "RR-25: describe the visit routes and tables"
 
 ## What each test catches
 
-Store tests; the first eleven run on both stores.
+Store tests; all but the last two run on both stores.
 
-| Test | The bug only it catches |
+| Test | The bug it catches |
 |---|---|
 | `a_visit_comes_back_whole_with_its_lines_in_order` | a field lost or swapped, lines in another order, a visit without lines missing from the list |
 | `visits_and_places_come_latest_first` | a wrong sort, or a place listed twice or by an older visit |
 | `a_new_visit_takes_only_that_place_off_only_that_list` | another place, or the same place on someone else's list, removed too |
-| `a_retry_updates_the_visit_and_clears_want_to_try_again` | a retry that adds a visit, moves it in the order, or skips Want to try |
-| `an_edit_replaces_everything_and_leaves_want_to_try` | old lines or values kept; an edit that clears Want to try |
+| `a_retry_updates_the_visit_and_clears_want_to_try_again` | a retry that adds a second visit, or skips Want to try |
+| `an_edit_replaces_only_that_visit_and_leaves_want_to_try` | old lines kept, another visit changed, an edit that clears Want to try |
+| `delete_removes_only_that_visit` | another visit or its lines deleted too |
 | `an_edit_of_a_deleted_visit_does_not_bring_it_back` | an edit that creates; a repeated delete that fails |
 | `an_id_of_someone_else_changes_nothing` | overwriting or deleting another person's visit |
 | `a_visit_cannot_move_to_another_place` | a changed `placeId` accepted |
 | `a_visit_to_an_unknown_place_is_refused` | a database error instead of a clear answer |
-| `an_attempt_that_lands_after_a_newer_one_changes_nothing` | a late first attempt undoing a newer save or `Keep it there` |
 | `a_rated_place_is_found_for_its_visitor_only` | refresh opened by another person's visit |
-| `delete_removes_one_visit_and_its_lines` | another visit's lines deleted too. With foreign keys on, this test and the others that delete or save also fail when a visit is deleted before its lines or lines are stored before their visit |
-| `a_save_that_fails_on_the_last_line_changes_nothing` | more than one transaction; no check on a line's stars |
-| `the_table_refuses_stars_outside_1_to_5` | a missing check on one of the four star columns |
-| `save_and_delete_lock_the_visit_first_and_commit_once` | a removed lock hint, so two saves at once collide |
+| `a_save_that_fails_on_the_last_line_changes_nothing` | half a visit stored |
+| `a_call_that_was_given_up_changes_nothing` | a save or delete that lands after its `503` |
 
 Route tests.
 
-| Test | The bug only it catches |
+| Test | The bug it catches |
 |---|---|
-| `a_visit_moves_the_place_from_want_to_try_to_been` | stores wired apart, a wrong JSON shape, a photo call from `GET /api/visits` |
+| `a_visit_moves_the_place_from_want_to_try_to_been` | stores wired apart, or a wrong JSON shape |
 | `rating_right_after_a_search_waits_for_the_search_to_be_stored` | `404` for a place that was just found |
-| `a_save_counts_from_when_its_request_arrived` | the time taken after the wait for the search's save, so a stuck first attempt would count as the newest |
 | `each_refusal_has_its_own_answer` | refusals mapped to the wrong status or text |
 | `deleting_the_visit_of_someone_else_looks_like_a_repeated_delete` | an answer that reveals that the id exists |
-| `text_is_trimmed_and_empty_lines_are_dropped` | empty lines stored or counted towards the 40; an id in capitals stored as another id |
-| `half_an_emoji_is_dropped_instead_of_failing_the_save` | a text cut inside an emoji that can never be saved |
+| `text_is_trimmed_and_empty_lines_are_dropped` | empty lines stored |
 | `a_visit_is_at_most_one_day_after_the_utc_date` | future dates accepted, or today refused east of UTC |
-| `an_invalid_visit_is_422_naming_the_field` | one row per limit: ids, dates, stars, missing keys, lengths, 41 lines, stars without a name |
+| `an_invalid_visit_is_422_naming_the_field` | one row per limit: ids, dates, stars, a missing key, lengths, 41 lines, stars without a name |
 | `is_new_and_the_id_to_delete_are_checked` | `"yes"` read as `true`; a delete id that is no UUID |
 | `every_route_needs_a_principal` | a route without sign-in |
 | `a_failing_or_hanging_store_is_503_without_detail` | a `500`, a leaked error text, or a route without a time limit |
 | `a_rated_place_can_be_refreshed_by_its_visitor_only` | a place losing Refresh by moving to Been; a billed call for someone else |
-| `a_saved_place_is_refreshed_without_the_visits_table` | visits asked before the saved places |
+
+Left out on purpose (rare or cosmetic): the checks on the table's star columns (the api refuses such stars first), saves at the same moment, refresh of a saved place while `rr.visits` is missing, and the photo calls of `GET /api/visits`.
 
 Changed tests: `test_schema.py` catches a visit store built without the run's schema; `test_apply_schema.py` pins the new file and its four batches.
 
@@ -2206,17 +1997,19 @@ Changed tests: `test_schema.py` catches a visit store built without the run's sc
 |---|---|
 | Rule 1, stars 1 to 5 or empty, a visit with only a date | `Stars` in `api/visits.py`, table checks |
 | Rule 2, each time its own visit; order | `visits` in both stores |
-| Rule 3, no future date, one day of tolerance | `_visit_day` |
-| Rule 4, lines and limits | `ItemBody`, `_filled`, `Name`, `Note` |
+| Rule 3, no future date, one day of tolerance | `_not_in_the_future` |
+| Rule 4, lines and limits | `ItemBody`, `VisitBody`, `Name`, `Note` |
 | Rule 5, Want to try on a new visit only | `save` |
 | Rule 6, 8, delete, edit, last save wins | `delete`, `save` |
 | Storage: tables, index, no foreign key to users, `DELETE` on two tables, no prices | `006_visits.sql` |
 | API: four routes, `isNew`, `401`, `404`, `422`, `503`, one transaction | Tasks 2 and 3 |
+| A save answered `503` is not stored afterwards | `undo_if_cancelled` in `database.py` |
 | Refresh for a rated place, saved places first | `routes.py` |
 | Privacy: filter on the person | every read and write; a save first reads who owns the id, to answer `404` |
 | Screens, rule 7, `Keep it there` message | PR 2 |
 
 ## Known limits
 
-- An attempt to create a visit that is still running when the user deletes that visit can bring it back. Deleting again removes it.
+- A deleted visit can come back in one case. The web proxy gives up on the first attempt to create it (`502` after 60 seconds), a retry stores it, the user deletes it, and only then the first attempt commits. After the wait for the search's save, the api gives that attempt 20 seconds at most, so all of this has to happen within them. Deleting again removes it.
+- A lone half of an emoji in a text is refused with `422`.
 - For a place that is neither saved nor rated, refresh answers `503` instead of `404` while `rr.visits` does not exist.
