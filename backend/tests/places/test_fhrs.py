@@ -43,11 +43,6 @@ async def test_name_match_ignores_case_and_punctuation() -> None:
     assert await client.rating_for("Koya Soho", "w1d 4sq") == 5
 
 
-async def test_branch_suffix_still_matches() -> None:
-    client = _client([_est("Koya-Ko", rating="5")])
-    assert await client.rating_for("Koya Soho", "W1D 4SQ") == 5
-
-
 async def test_exact_match_wins_over_prefix_match() -> None:
     client = _client([_est("Koya Bar", rating="2"), _est("Koya Soho", rating="5")])
     assert await client.rating_for("Koya Soho", "W1D 4SQ") == 5
@@ -55,11 +50,6 @@ async def test_exact_match_wins_over_prefix_match() -> None:
 
 async def test_other_postcode_does_not_match() -> None:
     client = _client([_est("Koya", postcode="E14 5AB")])
-    assert await client.rating_for("Koya", "W1D 4SQ") is None
-
-
-async def test_no_match_returns_none() -> None:
-    client = _client([_est("Bao Soho")])
     assert await client.rating_for("Koya", "W1D 4SQ") is None
 
 

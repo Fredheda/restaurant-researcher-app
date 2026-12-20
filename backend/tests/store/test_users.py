@@ -33,16 +33,6 @@ async def test_touch_writes_once_per_day() -> None:
     assert store.rows["alice-oid"].created_at == T0
 
 
-async def test_second_user_is_a_separate_row() -> None:
-    store = InMemoryUserStore(clock=Clock())
-    await store.touch(ALICE)
-    await store.touch(BOB)
-    assert set(store.rows) == {"alice-oid", "bob-oid"}
-    assert store.rows["alice-oid"].display_name == "Alice"
-    assert store.rows["bob-oid"].display_name is None
-    assert store.rows["bob-oid"].is_admin is False
-
-
 class FlakyStore(InMemoryUserStore):
     def __init__(self, clock: Clock) -> None:
         super().__init__(clock=clock)

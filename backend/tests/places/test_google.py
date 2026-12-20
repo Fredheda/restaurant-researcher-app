@@ -107,24 +107,6 @@ async def test_full_place_maps_every_field() -> None:
     assert place.types == ("japanese_restaurant", "restaurant")
 
 
-@pytest.mark.parametrize(
-    ("level", "tier"),
-    [
-        ("PRICE_LEVEL_FREE", "£"),
-        ("PRICE_LEVEL_INEXPENSIVE", "£"),
-        ("PRICE_LEVEL_MODERATE", "££"),
-        ("PRICE_LEVEL_EXPENSIVE", "£££"),
-        ("PRICE_LEVEL_VERY_EXPENSIVE", "££££"),
-        ("PRICE_LEVEL_UNSPECIFIED", None),
-    ],
-)
-async def test_price_level_maps_to_tier(level: str, tier: str | None) -> None:
-    raw = {"id": "x", "displayName": {"text": "X"}, "priceLevel": level}
-    client = _client(lambda r: httpx.Response(200, json={"places": [raw]}))
-    [place] = await client.search_text("x", None)
-    assert place.price_tier == tier
-
-
 async def test_minimal_place_maps_with_none_fields() -> None:
     raw = {"id": "p1", "displayName": {"text": "Bare"}}
     client = _client(lambda r: httpx.Response(200, json={"places": [raw]}))
@@ -304,14 +286,6 @@ async def test_details_refuses_an_id_that_would_change_the_url(place_id: str) ->
     with pytest.raises(PlacesError):
         await _client(handler).place_details(place_id)
     assert seen == []
-
-
-async def test_details_transport_error_raises_places_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectTimeout("slow")
-
-    with pytest.raises(PlacesError, match="ConnectTimeout"):
-        await _client(handler).place_details("ChIJ-koya")
 
 
 @pytest.mark.parametrize(

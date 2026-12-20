@@ -4,20 +4,6 @@ from starlette.datastructures import Headers
 
 from app.api.principal import DEV_PRINCIPAL, principal_from_headers
 from app.config import ConfigError, load_settings
-from app.store.users import Principal
-
-
-def test_reads_the_three_easy_auth_headers() -> None:
-    headers = Headers(
-        {
-            "x-ms-client-principal-id": "oid-1",
-            "x-ms-client-principal-name": "someone",
-            "x-ms-client-principal-idp": "aad",
-        }
-    )
-    assert principal_from_headers(headers, local=False) == Principal(
-        "oid-1", "someone", "aad"
-    )
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])

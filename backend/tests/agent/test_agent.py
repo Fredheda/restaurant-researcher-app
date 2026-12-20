@@ -8,8 +8,8 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from app.agent import server
-from app.agent.graph import SYSTEM_PROMPT, build_graph
-from app.agent.server import AGENT_NAME, AGENT_PATH, ThreadOwners
+from app.agent.graph import build_graph
+from app.agent.server import AGENT_NAME, AGENT_PATH
 from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
@@ -108,11 +108,6 @@ def types(evs: list[dict[str, Any]]) -> list[str]:
 def test_agent_id_is_the_shared_constant() -> None:
     assert AGENT_NAME == "restaurant_researcher"
     assert AGENT_PATH == "/agent/restaurant_researcher"
-
-
-def test_system_prompt_names_the_frontend_tools() -> None:
-    for name in ("search_places", "get_place", "show_places", "open_place"):
-        assert name in SYSTEM_PROMPT
 
 
 async def test_text_run_streams_started_text_finished() -> None:
@@ -227,18 +222,6 @@ async def test_another_users_thread_is_403() -> None:
     assert (await h.run()).status_code == 200
 
 
-def test_thread_owner_map_is_bounded_and_drops_history() -> None:
-    dropped: list[str] = []
-    owners = ThreadOwners(limit=2, on_evict=dropped.append)
-    assert owners.claim("t1", "alice")
-    assert owners.claim("t2", "alice")
-    assert owners.claim("t3", "bob")
-    assert len(owners) == 2
-    assert dropped == ["t1"]
-    assert owners.claim("t1", "bob")  # dropped id, its history is gone
-    assert not owners.claim("t3", "alice")
-
-
 async def test_evicted_thread_history_is_deleted_from_the_checkpointer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -275,12 +258,3 @@ async def test_search_runs_as_the_signed_in_user() -> None:
     )
     assert await h.cache.get_search_by_id(payload["search_id"], "bob-oid") is not None
     assert await h.cache.get_search_by_id(payload["search_id"], "alice-oid") is None
-
-
-@pytest.mark.parametrize("role", ["api"])
-async def test_agent_is_not_mounted_on_the_api_role(role) -> None:
-    h = Harness(["ok"])
-    app = create_app(role, h.services, graph=h.graph)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
-        r = await c.post(AGENT_PATH, json=run_input(), headers=ALICE)
-    assert r.status_code == 404

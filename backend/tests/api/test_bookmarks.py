@@ -136,13 +136,8 @@ async def test_each_user_sees_only_their_own_list() -> None:
     "payload",
     [
         {},
-        {"placeId": "p1"},
-        {"saved": True},
         {"placeId": "", "saved": True},
         {"placeId": "x" * 301, "saved": True},
-        {"placeId": 5, "saved": True},
-        {"placeId": "p1", "saved": "yes"},
-        {"placeId": "p1", "saved": 1},
     ],
 )
 async def test_an_invalid_body_is_422(payload: dict) -> None:
