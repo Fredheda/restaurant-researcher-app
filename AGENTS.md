@@ -5,7 +5,7 @@ Website for the `restaurant-researcher` skill: venue research as a card board wi
 ## Layout
 
 - `frontend/`: Next.js app and its two proxies. Read `frontend/AGENTS.md` before changing it.
-- `backend/`: FastAPI, one codebase and image for two apps. `APP_ROLE=api` serves search and bookmarks, `APP_ROLE=agent` serves the LangGraph agent over AG-UI.
+- `backend/`: FastAPI, one codebase and image for two apps. `APP_ROLE=api` serves search, bookmarks and visits, `APP_ROLE=agent` serves the LangGraph agent over AG-UI.
 - `backend/app/main.py`: `create_app(role, services, graph)` is the factory, `app_from_env()` builds it from the environment. Startup calls no remote service.
 - `infra/` (Bicep), `scripts/` (build, deploy, access), `deployment/` (how to run them).
 

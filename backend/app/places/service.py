@@ -216,7 +216,7 @@ class SearchService:
         except PlacesError as error:
             logger.warning("place details failed: %s", error)
             raise SearchError("refresh unavailable") from None
-        # Google may answer with a newer id; the bookmark points at the old one.
+        # Google may answer with a newer id; bookmarks and visits point at the old one.
         cached = await self._with_hygiene(
             replace(found, id=row.place.id), row, self._clock()
         )
@@ -224,8 +224,9 @@ class SearchService:
         return cached
 
     async def drain(self) -> None:
-        """Wait for background saves (tests, shutdown, and a bookmark save,
-        which needs the place row of a search that has just answered)."""
+        """Wait for background saves (tests, shutdown, and a bookmark or
+        visit save, which needs the place row of a search that has just
+        answered)."""
         while self._pending:
             await asyncio.gather(*list(self._pending), return_exceptions=True)
 

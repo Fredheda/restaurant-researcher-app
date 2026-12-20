@@ -10,6 +10,7 @@ from app.services import Services
 from app.store.bookmarks import InMemoryBookmarkStore
 from app.store.cache import InMemoryPlaceCache
 from app.store.users import InMemoryUserStore
+from app.store.visits import InMemoryVisitStore
 from tests.fakes import FakeFhrs, FakePlaces, gplace
 
 ALICE = {"x-ms-client-principal-id": "alice-oid", "x-ms-client-principal-name": "A"}
@@ -21,10 +22,12 @@ class Harness:
         self.places = FakePlaces([gplace("p1"), gplace("p2", rating=4.9)])
         self.search = SearchService(self.places, FakeFhrs(), InMemoryPlaceCache())
         self.users = InMemoryUserStore()
+        bookmarks = InMemoryBookmarkStore({})
         self.services = Services(
             search=self.search,
             users=self.users,
-            bookmarks=InMemoryBookmarkStore({}),
+            bookmarks=bookmarks,
+            visits=InMemoryVisitStore({}, bookmarks),
             keepalive_s=0.02,
             sse_max_s=sse_max_s,
         )

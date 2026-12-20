@@ -26,6 +26,7 @@ from app.store.bookmarks import (
 from app.store.cache import InMemoryPlaceCache, PlaceCache, SqlPlaceCache, TimeoutCache
 from app.store.database import make_connect
 from app.store.users import InMemoryUserStore, SqlUserStore, UserStore
+from app.store.visits import InMemoryVisitStore, SqlVisitStore, VisitStore
 
 GOOGLE_TIMEOUT_S = 5.0
 FHRS_TIMEOUT_S = 1.0
@@ -39,6 +40,7 @@ def build_services(settings: Settings) -> Services:
     cache: PlaceCache
     users: UserStore
     bookmarks: BookmarkStore
+    visits: VisitStore
     if settings.sql_server and settings.sql_database:
         connect = make_connect(
             settings.sql_server, settings.sql_database, settings.azure_client_id
@@ -51,11 +53,14 @@ def build_services(settings: Settings) -> Services:
         )
         users = SqlUserStore(connect, schema)
         bookmarks = SqlBookmarkStore(connect, schema)
+        visits = SqlVisitStore(connect, schema)
     else:
         memory = InMemoryPlaceCache()
         cache = memory
         users = InMemoryUserStore()
-        bookmarks = InMemoryBookmarkStore(memory.places)
+        saved = InMemoryBookmarkStore(memory.places)
+        bookmarks = saved
+        visits = InMemoryVisitStore(memory.places, saved)
     places = HttpGooglePlacesClient(
         settings.google_places_api_key, httpx.AsyncClient(timeout=GOOGLE_TIMEOUT_S)
     )
@@ -64,6 +69,7 @@ def build_services(settings: Settings) -> Services:
         search=SearchService(places, fhrs, cache),
         users=users,
         bookmarks=bookmarks,
+        visits=visits,
         local=settings.app_env == "local",
     )
 

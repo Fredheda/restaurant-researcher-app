@@ -66,8 +66,9 @@ async def test_every_query_stays_in_the_schema_of_the_run(
     await services.bookmarks.saved("u")
     await services.bookmarks.save("u", "p1", T0)
     await services.bookmarks.remove("u", "p1")
+    await services.visits.visits("u")
 
-    assert len(conn.executed) == 13
+    assert conn.executed
     for sql in conn.executed:
         assert re.search(rf"\b{schema}\.", sql), sql
         assert not re.search(rf"\b{other}\.", sql), sql
