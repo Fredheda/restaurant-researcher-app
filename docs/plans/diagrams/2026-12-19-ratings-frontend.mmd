@@ -1,0 +1,47 @@
+flowchart TB
+  subgraph screens["Screens (frontend/app)"]
+    PAGE["page.tsx: which place and form are open, Want to try, the moved message"]
+    BOARD["board.tsx: Results, Want to try, Been; loading and failed states"]
+    CARD["card.tsx: You line, rate button"]
+    OVERLAY["detail-overlay.tsx: opened place"]
+    HISTORY["visit-history.tsx: visits, Edit, Delete"]
+    SHEET["rating-sheet.tsx: rating form"]
+    MODAL["modal.tsx: focus, Esc, questions"]
+    STARS["stars.tsx: star control and display"]
+  end
+
+  subgraph state["State and calls (frontend/app)"]
+    VISITS["visits.ts: visits, Been cards, save, delete, order, days"]
+    BOOKMARKS["bookmarks.ts: Want to try calls, waking loop"]
+  end
+
+  subgraph web["Web app"]
+    PROXY["/api/* proxy: GET and POST only"]
+  end
+
+  subgraph backend["Backend api app (PR 1)"]
+    APIV["/api/visits, /places, /delete"]
+    APIB["/api/bookmarks, /refresh"]
+  end
+
+  PAGE --> BOARD --> CARD --> STARS
+  PAGE --> OVERLAY --> HISTORY --> STARS
+  PAGE --> SHEET --> STARS
+  OVERLAY --> MODAL
+  SHEET --> MODAL
+  HISTORY --> MODAL
+  PAGE --> VISITS
+  PAGE --> BOOKMARKS
+  VISITS --> BOOKMARKS
+  VISITS -->|"fetch"| PROXY
+  BOOKMARKS -->|"fetch"| PROXY
+  PROXY --> APIV
+  PROXY --> APIB
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class HISTORY,MODAL,STARS,VISITS new
+  class PAGE,BOARD,CARD,OVERLAY,SHEET,BOOKMARKS changed
+  class PROXY,APIV,APIB unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged by this PR"]:::unchanged

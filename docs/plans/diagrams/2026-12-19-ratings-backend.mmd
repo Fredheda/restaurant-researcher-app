@@ -1,0 +1,53 @@
+flowchart TB
+  subgraph browser["Browser"]
+    UI["Been tab and rating form (PR 2)"]
+  end
+
+  subgraph web["Web app"]
+    PROXY["/api/* proxy: GET and POST only"]
+  end
+
+  subgraph backend["Backend api app"]
+    VROUTES["api/visits.py: four /api/visits routes"]
+    ROUTES["api/routes.py: refresh also takes a rated place"]
+    SERVICES["services.py and main.py: visits store, shared time limit"]
+    VSTORE["store/visits.py: in-memory and SQL visit stores"]
+    BSTORE["store/bookmarks.py: delete_bookmark shared"]
+    SEARCH["places/service.py: cards, refresh, drain (two comments change)"]
+    CACHE["store/cache.py: uses run_transaction"]
+    DB["store/database.py: run_transaction"]
+  end
+
+  subgraph data["Data (the owner applies 006 first)"]
+    VISITS[("rr.visits: stars, date, note")]
+    ITEMS[("rr.visit_items: one row per dish or cocktail")]
+    BM[("rr.bookmarks: Want to try")]
+    PLACES[("rr.places")]
+  end
+
+  UI --> PROXY
+  PROXY --> VROUTES
+  PROXY --> ROUTES
+  VROUTES --> SERVICES
+  ROUTES --> SERVICES
+  VROUTES -->|"cards, wait for background saves"| SEARCH
+  ROUTES --> SEARCH
+  SERVICES --> VSTORE
+  SERVICES --> BSTORE
+  VSTORE -->|"same transaction"| BSTORE
+  SEARCH --> CACHE
+  VSTORE --> DB
+  BSTORE --> DB
+  CACHE --> DB
+  DB --> VISITS
+  DB --> ITEMS
+  DB --> BM
+  DB --> PLACES
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class VROUTES,VSTORE,VISITS,ITEMS new
+  class ROUTES,SERVICES,BSTORE,SEARCH,CACHE,DB changed
+  class UI,PROXY,BM,PLACES unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged"]:::unchanged
