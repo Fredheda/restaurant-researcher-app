@@ -5,6 +5,7 @@ import struct
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
@@ -147,6 +148,12 @@ def scrub(message: str, server: str) -> str:
     return message
 
 
+def report_failure(step: str, exc: Exception, server: str, err: TextIO) -> int:
+    message = scrub(str(exc), server)
+    print(f"FAILED {step}: {type(exc).__name__}: {message}", file=err)
+    return 1
+
+
 def open_connection(conn_str: str) -> Any:
     import mssql_python  # imported here so tests never load the driver
     from azure.identity import AzureCliCredential
@@ -208,13 +215,8 @@ def apply_plan(
             try:
                 result = execute(conn, batch)
             except Exception as exc:
-                message = scrub(str(exc), settings.server)
-                print(
-                    f"FAILED {name} batch {number}/{len(batches)}: "
-                    f"{type(exc).__name__}: {message}",
-                    file=err,
-                )
-                return 1
+                step = f"{name} batch {number}/{len(batches)}"
+                return report_failure(step, exc, settings.server, err)
             if result is not None:
                 print_rows(result, out)
             total += 1
@@ -348,18 +350,19 @@ def main(
             is_transient_connect_error,
         )
     except Exception as exc:
-        message = scrub(str(exc), settings.server)
-        print(f"FAILED connect: {type(exc).__name__}: {message}", file=err)
-        return 1
+        return report_failure("connect", exc, settings.server, err)
+    step = mode
     try:
-        if mode == "verify":
-            return (verify_dev if dev else verify)(conn, out, err)
-        code = apply_plan(conn, plan, settings, out, err)
-        if code == 0 and dev:
-            return check_dev_access(conn, out, err)
-        return code
-    finally:
-        conn.close()
+        with closing(conn):
+            if mode == "verify":
+                return (verify_dev if dev else verify)(conn, out, err)
+            code = apply_plan(conn, plan, settings, out, err)
+            if code == 0 and dev:
+                step = "access check"
+                return check_dev_access(conn, out, err)
+            return code
+    except Exception as exc:
+        return report_failure(step, exc, settings.server, err)
 
 
 if __name__ == "__main__":
