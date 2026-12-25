@@ -2,7 +2,7 @@
 
 - `app/api/[...path]/route.ts` is the proxy to the api app, `app/api/copilotkit/[[...slug]]/route.ts` the CopilotKit runtime route to the agent app. Both accept a POST only as same-origin JSON.
 - The CopilotKit route takes only POST, accepts four runtime methods and replaces the agent's error text. Keep these limits when you change it.
-- The chat panel answers from `app/fixtures/places.ts` and does not call the CopilotKit route.
+- The chat panel talks to the agent through the CopilotKit route (`app/providers.tsx`, `app/chat-panel.tsx`). Keep `enableInspector={false}` and pass no `a2ui`: the advisory accepted in `scripts/audit-gate.mjs` rests on A2UI staying off.
 - Read environment variables at request time. A `next.config` rewrite would bake them into the image.
 - Use the colour and font tokens in `app/globals.css`.
 - Design mobile-first from 360 px; `e2e/mobile.spec.ts` guards that width.

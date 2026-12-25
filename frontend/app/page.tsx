@@ -142,13 +142,6 @@ export default function Page() {
     }
   }
 
-  function addPlace(place: PlaceResult) {
-    setPickedTab("results");
-    setResults((prev) =>
-      prev?.some((p) => p.id === place.id) ? prev : [...(prev ?? []), place]
-    );
-  }
-
   function resetBoard(found: PlaceResult[] | null, next: BoardTab | null) {
     setResults(found);
     setPickedTab(next);
@@ -232,7 +225,7 @@ export default function Page() {
           onOpen={setOpenId}
           onCompare={() => setComparing(true)}
         />
-        <ChatPanel onPlaceFound={addPlace} />
+        <ChatPanel />
       </div>
       {!openPlace && notice}
       {openPlace && (

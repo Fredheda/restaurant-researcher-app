@@ -92,6 +92,13 @@ function run(
 }
 
 describe("CopilotKit runtime wrapper", () => {
+  // The accepted zod advisory (scripts/audit-gate.mjs) rests on A2UI staying off.
+  it("reports A2UI as off to the browser", async () => {
+    const response = await call(createRuntimeHandler(origin), "alice", "info", {}, undefined);
+
+    expect(await response.json()).toMatchObject({ a2uiEnabled: false });
+  });
+
   it("forwards only the principal headers to the agent, whatever the caller sends", async () => {
     const handler = createRuntimeHandler(origin);
     const response = await run(handler, "alice", "thread-alice", "hello", {

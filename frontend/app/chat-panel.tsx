@@ -1,70 +1,49 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { ChatItem } from "./chat-model";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import {
+  CopilotKitCoreRuntimeConnectionStatus,
+  useAgent,
+  useCopilotKit,
+} from "@copilotkit/react-core/v2";
+import { AGENT_ID } from "./agent";
+import { activeToolLine, toChatItems } from "./chat-model";
 import { ChatView } from "./chat-view";
-import { runStubResearch } from "./stub-responder";
-import type { PlaceResult } from "./types";
 
-type Message = { id: string; role: "user" | "status"; text: string };
+const ERROR_LINE =
+  "The assistant is unavailable. If this keeps happening your session may have expired: reload the page.";
 
-let messageCounter = 0;
-function nextId() {
-  messageCounter += 1;
-  return `msg-${messageCounter}`;
-}
-
-/** The stub's lines as panel items: the person's text as a prompt, every
- * progress or result line as an answer block. */
-function toItems(messages: Message[]): ChatItem[] {
-  return messages.map((m): ChatItem =>
-    m.role === "user"
-      ? { id: m.id, kind: "user", text: m.text }
-      : { id: m.id, kind: "assistant", text: m.text, tools: [] }
-  );
-}
-
-/**
- * Docked column from the md breakpoint; below it a bottom sheet with a drag
- * handle that stays invisible (not focusable, not in the accessibility
- * tree) until opened.
- */
-export function ChatPanel({
-  onPlaceFound,
-}: {
-  onPlaceFound: (place: PlaceResult) => void;
-}) {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [busy, setBusy] = useState(false);
+export function ChatPanel() {
+  const { agent, isReady } = useAgent({ agentId: AGENT_ID });
+  const { copilotkit } = useCopilotKit();
+  const [running, setRunning] = useState(false);
+  const [runFailed, setRunFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
+  const unreachable =
+    copilotkit.runtimeConnectionStatus === CopilotKitCoreRuntimeConnectionStatus.Error;
 
-  async function send(query: string) {
-    if (busy) return;
-    setBusy(true);
-    setMessages((m) => [...m, { id: nextId(), role: "user", text: query }]);
+  function openSheet() {
+    flushSync(() => setOpen(true));
+    inputRef.current?.focus();
+  }
 
-    const found = await runStubResearch(query, (line) => {
-      setMessages((m) => [...m, { id: nextId(), role: "status", text: line }]);
-    });
-
-    if (found) {
-      onPlaceFound(found);
-      setMessages((m) => [
-        ...m,
-        { id: nextId(), role: "status", text: `Added ${found.name} to the board.` },
-      ]);
-    } else {
-      setMessages((m) => [
-        ...m,
-        { id: nextId(), role: "status", text: "Couldn't find that place in this demo's fixtures." },
-      ]);
+  async function send(text: string) {
+    setRunning(true);
+    setRunFailed(false);
+    // runAgent resolves on a failed run too; only the subscriber learns of it.
+    const errors = copilotkit.subscribe({ onError: () => setRunFailed(true) });
+    try {
+      agent.addMessage({ id: crypto.randomUUID(), role: "user", content: text });
+      await copilotkit.runAgent({ agent });
+    } catch {
+      setRunFailed(true);
+    } finally {
+      errors.unsubscribe();
+      setRunning(false);
     }
-    setBusy(false);
   }
 
   return (
@@ -72,7 +51,7 @@ export function ChatPanel({
       {!open && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={openSheet}
           className="fixed right-4 bottom-4 z-30 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper md:hidden"
         >
           Open chat
@@ -92,11 +71,11 @@ export function ChatPanel({
           className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-ink-muted/60 md:hidden"
         />
         <ChatView
-          items={toItems(messages)}
-          running={busy}
-          // The stub reports no tool in flight and no run errors; the agent wiring fills both.
-          activeTool={null}
-          error={null}
+          items={toChatItems(agent.messages)}
+          ready={isReady}
+          running={running}
+          activeTool={activeToolLine(agent.messages)}
+          error={runFailed || unreachable ? ERROR_LINE : null}
           onSend={send}
           onClose={() => setOpen(false)}
           inputRef={inputRef}

@@ -77,11 +77,11 @@ afterEach(() => {
 
 describe("ChatPanel", () => {
   it("connects, then shows the agent's answer to a typed message", async () => {
-    let connect: (response: Response) => void = () => undefined;
-    const runs = stubRuntime(answer, () => new Promise((resolve) => (connect = resolve)));
+    const connection = Promise.withResolvers<Response>();
+    const runs = stubRuntime(answer, () => connection.promise);
     renderPanel();
     expect(screen.getByText("● connecting")).toBeInTheDocument();
-    await vi.waitFor(() => connect(info()));
+    connection.resolve(info());
     await ask("ramen in Soho");
     expect(await screen.findByText("You asked: ramen in Soho")).toBeInTheDocument();
     expect(screen.getAllByText("ramen in Soho")).toHaveLength(1);
