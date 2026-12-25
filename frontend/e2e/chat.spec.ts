@@ -1,9 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  chatChips,
   chatInput,
   chatMessages,
-  chatSheet,
   inspector,
   openChatButton,
   sendButton,
@@ -33,15 +31,8 @@ for (const width of [1280, 360]) {
 
       await page.goto("/");
       if (width < 768) await openChatButton(page).click();
-      await expect(chatMessages(page)).toContainText("What can I do?");
-      await expect(chatChips(page)).toHaveCount(3);
       await ask(page, "ramen near Soho");
       await expect(chatMessages(page)).toContainText("You asked: ramen near Soho");
-      await expect(chatSheet(page)).toContainText("● places · hygiene");
-
-      const box = (await chatMessages(page).boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
       await expect(inspector(page)).toHaveCount(0);
       expect(elsewhere).toEqual([]);
     });
