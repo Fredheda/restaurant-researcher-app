@@ -1,0 +1,58 @@
+flowchart TB
+  subgraph browser["Browser"]
+    PAGE["page.tsx, journeys.ts: ask per place, 4 at a time (PR 3)"]
+    CARD["card, opened place, route strip (PR 3)"]
+    START["start-picker.tsx: change the start (PR 4)"]
+    CHAT["chat tools show_route, set_start_location (PR 5)"]
+  end
+
+  subgraph web["Web app"]
+    PROXY["/api/* proxy: GET and POST only"]
+  end
+
+  subgraph backend["Backend, api and agent app"]
+    ROUTE["api/journeys.py: POST /api/journeys (PR 1)"]
+    SETR["api/settings.py: start and stations (PR 4)"]
+    TOOLS["agent tools plan_journey, find_start (PR 5)"]
+    SERVICE["journeys/service.py: shortest option, 10 min memory (PR 1)"]
+    LINES["journeys/lines.py: names and colours (PR 1)"]
+    CLIENT["journeys/tfl.py: MCP client with key (PR 1)"]
+    SEARCH["places/service.py: coordinates of a place (PR 1)"]
+  end
+
+  subgraph data["Data (the owner applies 007 first)"]
+    SETTINGS[("rr.settings: default start (PR 4)")]
+    PLACES[("rr.places")]
+  end
+
+  subgraph outside["Outside"]
+    MCP["tfl-mcp server"]
+    TFL["TfL API"]
+  end
+
+  PAGE --> CARD
+  START --> PAGE
+  CHAT --> PAGE
+  PAGE --> PROXY
+  START --> PROXY
+  PROXY --> ROUTE
+  PROXY --> SETR
+  ROUTE --> SEARCH
+  ROUTE --> SERVICE
+  TOOLS --> SERVICE
+  TOOLS --> CLIENT
+  SETR --> CLIENT
+  SETR --> SETTINGS
+  SERVICE --> LINES
+  SERVICE --> CLIENT
+  SEARCH --> PLACES
+  CLIENT -->|"key header"| MCP
+  MCP --> TFL
+
+  classDef new fill:#c8e6c9,stroke:#2e7d32,color:#000
+  classDef changed fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef unchanged fill:#eeeeee,stroke:#757575,color:#000
+  class START,ROUTE,SETR,SERVICE,LINES,CLIENT,SETTINGS new
+  class PAGE,CARD,CHAT,TOOLS,SEARCH changed
+  class PROXY,PLACES,MCP,TFL unchanged
+  LEGEND["Legend: green new, amber changed, grey unchanged"]:::unchanged
