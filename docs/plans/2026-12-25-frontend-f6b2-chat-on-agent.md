@@ -1,7 +1,7 @@
 # Frontend F6b-2: the chat on the agent
 
 Ticket: RR-66 (umbrella RR-62, RR-43). Spec: `../specs/2026-11-22-frontend-f6b-copilotkit-client.md`, "Client (F6b-2)".
-Status: done (PR #PRNUM).
+Status: done (PR #136).
 
 ## TL;DR
 
