@@ -50,6 +50,7 @@ cd backend && poetry install && poetry run pytest -q && poetry run ruff check . 
 ## Gotchas
 
 - `AGENT_NAME` in `backend/app/agent/server.py`, `AGENT_ID` in `frontend/app/agent.ts` and the CopilotKit provider's `agent` prop must be equal.
+- The page's tools for the agent, `show_places` and `open_place`, are named in `backend/app/agent/system_prompt.md` and `frontend/app/chat-model.ts` (`BOARD_TOOLS`): change both together.
 - `frontend/app/types.ts` (`PlaceResult`) is the contract of the cards that `backend/app/places/service.py` builds: change both together.
 - **Deploy** fails while one of the three container apps is missing. Azure reports that as `AuthorizationFailed`, not as "not found". The order of a first rollout is in `deployment/README.md`.
 - The web app must stay at one replica: the CopilotKit runtime keeps conversations in its memory.

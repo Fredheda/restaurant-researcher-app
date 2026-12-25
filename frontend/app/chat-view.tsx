@@ -76,7 +76,7 @@ export function ChatView({
           <div className="rounded-xl bg-paper px-3 py-2.5">
             <div className="mb-1 font-semibold">What can I do?</div>
             <p className="text-xs text-muted">
-              Find London places by cuisine, area, dish or cocktail.
+              Find London places by cuisine, area, dish or cocktail. Results land on the board.
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {SUGGESTIONS.map((s) => (

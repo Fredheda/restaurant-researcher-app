@@ -3,18 +3,28 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { PlaceResult } from "./types";
 
-type SearchFn =(query: string) => Promise<PlaceResult[]>;
+type SearchFn = (query: string) => Promise<PlaceResult[]>;
 
-export async function searchPlaces(query: string): Promise<PlaceResult[]> {
-  const response = await fetch("/api/searches", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query }),
-  });
+async function placesOf(response: Response): Promise<PlaceResult[]> {
   if (!response.ok) throw new Error(`search failed: ${response.status}`);
   const body = (await response.json()) as { places?: PlaceResult[] };
   if (!Array.isArray(body.places)) throw new Error("search failed: bad body");
   return body.places;
+}
+
+/** A search that was already run, by the agent. */
+export async function loadSearch(id: string): Promise<PlaceResult[]> {
+  return placesOf(await fetch(`/api/searches/${encodeURIComponent(id)}`));
+}
+
+export async function searchPlaces(query: string): Promise<PlaceResult[]> {
+  return placesOf(
+    await fetch("/api/searches", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query }),
+    }),
+  );
 }
 
 export function SearchBar({
