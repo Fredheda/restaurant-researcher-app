@@ -37,7 +37,6 @@ test("production server boots and hydrates with no errors", async ({ page }) => 
   await searchInput(page).fill("ramen");
   await searchInput(page).press("Enter");
 
-  // At 1280 px the board has two columns: the cards sit side by side.
   const first = (await card(page, "ramen-one").boundingBox())!;
   const second = (await card(page, "ramen-two").boundingBox())!;
   expect(Math.abs(first.y - second.y)).toBeLessThan(2);

@@ -9,7 +9,6 @@ export const SUGGESTIONS = [
   "cheap eats near Canary Wharf",
 ];
 
-// Tools the agent can reach in this phase; routes (tfl) and ratings arrive later.
 const CONNECTED = "● places · hygiene";
 
 function Prompt() {
@@ -20,13 +19,6 @@ function Prompt() {
   );
 }
 
-/**
- * The assistant panel ("Ink and paper", option C): ink header with the
- * connected tools, a "What can I do?" card when empty, the person's lines
- * as monospace prompts, answers in a green-ruled block led by their tool
- * lines, and a pill input with a round send button. Presentational: it
- * renders `ChatItem`s and reports what the person types.
- */
 export function ChatView({
   items,
   ready,
