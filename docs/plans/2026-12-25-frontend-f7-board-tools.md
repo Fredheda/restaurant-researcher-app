@@ -1,7 +1,7 @@
 # Frontend F7: the chat puts places on the board
 
 Ticket: RR-44 (epic RR-1). Follows `2026-12-25-frontend-f6b2-chat-on-agent.md`.
-Status: done (see the PR of RR-44).
+Status: done (PR #139).
 
 ## TL;DR
 
