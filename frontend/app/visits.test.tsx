@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
+
+vi.mock("./chat-panel", () => ({ ChatPanel: () => null }));
 import type { PlaceResult } from "./types";
 import { localDay, type Visit } from "./visits";
 

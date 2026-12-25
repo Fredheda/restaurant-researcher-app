@@ -4,6 +4,8 @@
 import type { Locator, Page } from "@playwright/test";
 
 export const chatInput = (page: Page) => page.getByPlaceholder("Ask about a place…");
+export const sendButton = (page: Page) => page.getByRole("button", { name: "Send" });
+export const inspector = (page: Page) => page.locator("cpk-web-inspector");
 export const searchInput = (page: Page) => page.getByLabel("Search places");
 export const searchButton = (page: Page, name: "Search" | "Searching…") =>
   page.getByRole("button", { name, exact: true });

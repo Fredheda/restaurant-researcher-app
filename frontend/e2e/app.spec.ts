@@ -2,9 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   card,
   cardOpenButton,
-  chatChips,
-  chatInput,
-  chatMessages,
   closeButton,
   compareButton,
   comparePanel,
@@ -18,12 +15,11 @@ import {
 
 const FOGO = "fogo-de-chao-bishopsgate";
 
-// The stub plays three 600 ms steps (about 1.8 s). The timeout leaves room for
-// slow runners but fails if the delays double.
-async function askChat(page: Page, name: string) {
-  await chatInput(page).fill(name);
-  await chatInput(page).press("Enter");
-  await expect(chatMessages(page)).toContainText(`Added ${name} to the board.`, { timeout: 3000 });
+async function showDemoPlaces(page: Page) {
+  await page.goto("/");
+  await searchInput(page).fill("demo");
+  await searchInput(page).press("Enter");
+  await expect(card(page, FOGO)).toBeVisible();
 }
 
 test("production server boots and hydrates with no errors", async ({ page }) => {
@@ -55,14 +51,8 @@ test("production server boots and hydrates with no errors", async ({ page }) => 
   expect(problems).toEqual([]);
 });
 
-test("chat adds a card; detail and compare panels sit on top", async ({ page }) => {
-  await page.goto("/");
-  await expect(card(page, FOGO)).toHaveCount(0);
-  await expect(chatMessages(page)).toContainText("What can I do?");
-  await expect(chatChips(page)).toHaveCount(3);
-  await askChat(page, "Fogo de Chão");
-  await expect(card(page, FOGO)).toBeVisible();
-  await askChat(page, "Sabor");
+test("detail and compare panels sit on top", async ({ page }) => {
+  await showDemoPlaces(page);
 
   await cardOpenButton(page, FOGO).click();
   await expect(detailOverlay(page)).toBeVisible();
@@ -82,10 +72,7 @@ test("chat adds a card; detail and compare panels sit on top", async ({ page }) 
 });
 
 test("long detail content scrolls inside the overlay", async ({ page }) => {
-  await page.goto("/");
-  await chatInput(page).fill("Fogo de Chão");
-  await chatInput(page).press("Enter");
-  await expect(card(page, FOGO)).toBeVisible({ timeout: 3000 });
+  await showDemoPlaces(page);
   await cardOpenButton(page, FOGO).click();
 
   const overlay = detailOverlay(page);

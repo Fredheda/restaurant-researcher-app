@@ -7,6 +7,7 @@ import type { ChatItem } from "./chat-model";
 function view(over: Partial<Parameters<typeof ChatView>[0]> = {}) {
   const props = {
     items: [] as ChatItem[],
+    ready: true,
     running: false,
     activeTool: null,
     error: null,
@@ -53,6 +54,17 @@ describe("ChatView", () => {
     const { onSend } = view({ running: true });
     await userEvent.type(screen.getByPlaceholderText("Ask about a place…"), "x{Enter}");
     expect(onSend).not.toHaveBeenCalled();
+    for (const chip of screen.getAllByRole("button", { name: /^Ask: / })) {
+      expect(chip).toBeDisabled();
+    }
+  });
+
+  it("does not send before the agent is connected, and keeps what was typed", async () => {
+    const { onSend } = view({ ready: false });
+    const input = screen.getByPlaceholderText("Ask about a place…");
+    await userEvent.type(input, "ramen{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input).toHaveValue("ramen");
     for (const chip of screen.getAllByRole("button", { name: /^Ask: / })) {
       expect(chip).toBeDisabled();
     }

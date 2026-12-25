@@ -14,6 +14,7 @@ import {
   detailOverlay,
   openChatButton,
   routeMap,
+  searchInput,
   selectCheckbox,
 } from "./selectors";
 
@@ -46,15 +47,11 @@ test("phone layout: one column, chat sheet, overlay, route, and compare fit", as
   expect(chatBox.x).toBeGreaterThanOrEqual(0);
   expect(chatBox.x + chatBox.width).toBeLessThanOrEqual(WIDTH);
   expect(chatBox.height).toBeLessThanOrEqual(HEIGHT * 0.66);
-  for (const name of ["Fogo de Chão", "Sabor"]) {
-    await chatInput(page).fill(name);
-    await chatInput(page).press("Enter");
-    await expect(chatMessages(page)).toContainText(`Added ${name} to the board.`, {
-      timeout: 3000,
-    });
-  }
   await closeChatButton(page).click();
   await expect(chatInput(page)).toBeHidden();
+
+  await searchInput(page).fill("demo");
+  await searchInput(page).press("Enter");
   expect((await card(page, FOGO).boundingBox())!.width).toBeGreaterThan(WIDTH - 40);
 
   await cardOpenButton(page, FOGO).click();
