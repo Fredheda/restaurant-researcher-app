@@ -11,6 +11,7 @@ from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.journeys.service import JourneyService
 from app.places.service import SearchService
 from app.store.bookmarks import BookmarkStore
 from app.store.users import Principal, UserStore
@@ -25,6 +26,7 @@ class Services:
     users: UserStore
     bookmarks: BookmarkStore
     visits: VisitStore
+    journeys: JourneyService
     # Local dev without Easy Auth: a fixed dev principal when headers are
     # absent. `load_settings` refuses it next to a real database.
     local: bool = False

@@ -194,17 +194,24 @@ class SearchService:
         return self._cache
 
     async def place(self, place_id: str) -> dict[str, Any] | None:
-        """One card by place id, from this process's recent searches or the
-        shared place cache; None when unknown. Place rows are not personal."""
-        now = self._clock()
+        """One card by place id; None when unknown."""
+        row = await self._row(place_id)
+        return None if row is None else (await self.cards([row]))[0]
+
+    async def location(self, place_id: str) -> LatLng | None:
+        row = await self._row(place_id)
+        if row is None or row.place.lat is None or row.place.lng is None:
+            return None
+        return LatLng(row.place.lat, row.place.lng)
+
+    async def _row(self, place_id: str) -> CachedPlace | None:
+        """From this process's recent searches or the shared place cache.
+        Place rows are not personal."""
         for _, cached in reversed(self._recent.values()):
             for c in cached:
                 if c.place.id == place_id:
-                    return (await self._cards([c], now))[0]
-        rows = await self._cache.get_places([place_id])
-        if place_id not in rows:
-            return None
-        return (await self._cards([rows[place_id]], now))[0]
+                    return c
+        return (await self._cache.get_places([place_id])).get(place_id)
 
     async def cards(self, cached: Sequence[CachedPlace]) -> list[dict[str, Any]]:
         return await self._cards(cached, self._clock())

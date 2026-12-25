@@ -30,6 +30,8 @@ class Settings:
     sql_database: str | None
     azure_client_id: str | None
     app_env: str
+    tfl_mcp_url: str | None = None
+    tfl_mcp_key: str | None = None
 
     @property
     def sql_schema(self) -> str:
@@ -73,6 +75,11 @@ def load_settings(env: Mapping[str, str], role: str) -> Settings:
     # Only the platform variable counts: a laptop may well set AZURE_CLIENT_ID.
     if sql_server and app_env != "local" and not env.get("CONTAINER_APP_NAME"):
         raise ConfigError("SQL_SERVER needs APP_ENV=local outside a deployed app")
+    # Optional: without them the app runs and answers "journey unavailable".
+    tfl_mcp_url = env.get("TFL_MCP_URL", "").strip() or None
+    tfl_mcp_key = env.get("TFL_MCP_KEY", "").strip() or None
+    if tfl_mcp_url and not tfl_mcp_key:
+        raise ConfigError("TFL_MCP_KEY is required when TFL_MCP_URL is set")
     return Settings(
         role=role,  # type: ignore[arg-type]
         google_places_api_key=google_key,
@@ -82,4 +89,6 @@ def load_settings(env: Mapping[str, str], role: str) -> Settings:
         sql_database=sql_database,
         azure_client_id=env.get("AZURE_CLIENT_ID") or None,
         app_env=app_env,
+        tfl_mcp_url=tfl_mcp_url,
+        tfl_mcp_key=tfl_mcp_key,
     )

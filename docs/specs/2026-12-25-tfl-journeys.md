@@ -3,7 +3,7 @@
 - **Ticket:** RR-26
 - **Repo:** `restaurant-researcher-app`
 - **Tier:** non-trivial (new outside service, secret, schema, API and UI)
-- **Status:** proposed; the questions at the end are for the owner
+- **Status:** accepted with the recommendations at the end; in progress
 - **Date:** 2026-12-25
 - **Plan:** `../plans/2026-12-25-tfl-journeys.md`
 

@@ -32,6 +32,7 @@ from pydantic import (
     field_validator,
 )
 
+from app.api.fields import PlaceId
 from app.services import Services
 from app.store.cache import utcnow
 from app.store.users import Principal
@@ -73,7 +74,7 @@ class ItemBody(BaseModel):
 
 class VisitBody(BaseModel):
     id: UUID
-    placeId: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    placeId: PlaceId
     visitedOn: Annotated[date, AfterValidator(_not_in_the_future)]
     restaurant: Stars | None
     vibe: Stars | None

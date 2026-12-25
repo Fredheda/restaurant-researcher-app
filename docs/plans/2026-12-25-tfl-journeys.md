@@ -4,7 +4,7 @@
 
 - **Ticket:** RR-26
 - **Spec:** `../specs/2026-12-25-tfl-journeys.md`
-- **Status:** proposed
+- **Status:** accepted; PR 1 is built
 - **Order:** starts after the docs PR has merged, which accepts the spec's recommendations. Run commands from the repo root unless they start with `cd`.
 
 ## TL;DR
@@ -1841,7 +1841,7 @@ No access statement: the schema-wide rights from `003` cover it. `--dev` builds 
 | File | Change |
 |---|---|
 | `backend/app/store/settings.py` (new) | `Start(id, name)`; protocol `SettingsStore` with `start(user_id) -> Start \| None` and `set_start(user_id, start, now)`; `InMemorySettingsStore`, `SqlSettingsStore`. The SQL store uses `run_transaction`, and for the write `UPDATE`, then `INSERT` when no row was changed, with `undo_if_cancelled=True` |
-| `backend/app/journeys/tfl.py` | an object as answer raises `NoResult(TflError)`, so "no match" and "no answer" differ |
+| `backend/app/journeys/tfl.py` | `stations(query)` calls `find_station` (left out of PR 1, which does not use it); an object as answer raises `NoResult(TflError)`, so "no match" and "no answer" differ |
 | `backend/app/journeys/service.py` | `DEFAULT_START = Start("940GZZLUCYF", "Canary Wharf")`; `stations(query)` returns at most 5 `{id, name}`, taken from `journey_id` and `station_name(name)`, one per id; `NoResult` gives an empty list |
 | `backend/app/api/settings.py` (new) | `GET` and `POST /api/settings`, `POST /api/stations`; the id follows the same pattern as `startId`; the name is trimmed, 1 to 200 characters; the query 1 to 100 |
 | `services.py`, `main.py`, `api/routes.py` | wiring; `store_timeout_s` limits both settings routes |
