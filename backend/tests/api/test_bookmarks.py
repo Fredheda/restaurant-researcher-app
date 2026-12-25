@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.journeys.service import JourneyService
 from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
@@ -13,7 +14,7 @@ from app.store.bookmarks import InMemoryBookmarkStore, SavedPlace
 from app.store.cache import CachedPlace, InMemoryPlaceCache, StoredSearch, utcnow
 from app.store.users import InMemoryUserStore
 from app.store.visits import InMemoryVisitStore
-from tests.fakes import FakeFhrs, FakePlaces, gplace
+from tests.fakes import FakeFhrs, FakePlaces, FakeTfl, gplace
 
 ALICE = {"x-ms-client-principal-id": "alice-oid"}
 BOB = {"x-ms-client-principal-id": "bob-oid"}
@@ -60,6 +61,7 @@ class Harness:
             users=InMemoryUserStore(),
             bookmarks=self.bookmarks,
             visits=InMemoryVisitStore(self.cache.places, self.bookmarks),
+            journeys=JourneyService(FakeTfl()),
         )
         self.app = create_app("api", self.services)
 
