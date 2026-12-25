@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  card,
   chatInput,
   chatMessages,
+  detailOverlay,
   inspector,
   openChatButton,
   sendButton,
@@ -47,4 +49,21 @@ test("a failed turn shows the fixed line, and the next turn works", async ({ pag
   await ask(page, "ramen");
   await expect(chatMessages(page)).toContainText("You asked: ramen");
   await expect(chatMessages(page)).not.toContainText(ERROR_LINE);
+});
+
+test("the chat fills the board, then opens a place from it", async ({ page }) => {
+  await page.goto("/");
+  await ask(page, "best ramen near Soho");
+  await expect(card(page, "ramen-one")).toBeVisible();
+  await expect(chatMessages(page)).toContainText("You asked: best ramen near Soho");
+
+  await ask(page, "open Ramen Two");
+  await expect(detailOverlay(page)).toContainText("Ramen Two");
+  await expect(chatMessages(page)).toContainText("You asked: open Ramen Two");
+});
+
+test("one answer can fill the board and open a place that was not on it", async ({ page }) => {
+  await page.goto("/");
+  await ask(page, "open the best ramen");
+  await expect(detailOverlay(page)).toContainText("Ramen Two");
 });

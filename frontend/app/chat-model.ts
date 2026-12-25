@@ -22,7 +22,8 @@ export type ChatItem =
   | { id: string; kind: "user"; text: string }
   | { id: string; kind: "assistant"; text: string; tools: string[] };
 
-const FRONTEND_TOOLS = new Set(["show_places", "open_place"]);
+export const BOARD_TOOLS = { show: "show_places", open: "open_place" };
+const FRONTEND_TOOLS = new Set(Object.values(BOARD_TOOLS));
 
 function text(content: unknown): string {
   if (typeof content === "string") return content;

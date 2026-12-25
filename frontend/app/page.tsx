@@ -225,7 +225,14 @@ export default function Page() {
           onOpen={setOpenId}
           onCompare={() => setComparing(true)}
         />
-        <ChatPanel />
+        <ChatPanel
+          placeIds={known.map((p) => p.id)}
+          onShowPlaces={(found) => resetBoard(found, "results")}
+          onOpenPlace={(id) => {
+            setComparing(false);
+            setOpenId(id);
+          }}
+        />
       </div>
       {!openPlace && notice}
       {openPlace && (
