@@ -7,5 +7,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["app/**/*.test.{ts,tsx}"],
     setupFiles: ["./vitest.setup.ts"],
+    // It imports a .css file, which Node cannot load without Vite.
+    server: { deps: { inline: ["@copilotkit/react-core"] } },
   },
 });

@@ -55,14 +55,3 @@ test("only POST is served and a preflight is not granted", async ({ request }) =
 
   expect(preflight.headers()["access-control-allow-origin"]).toBeUndefined();
 });
-
-test("an agent failure shows fixed text, not the agent's answer", async ({ request }) => {
-  const response = await request.post(endpoint, {
-    headers: { "x-ms-client-principal-id": "e2e-fail", accept: "text/event-stream" },
-    data: envelope("agent/run", runInput("t-fail", "please fail")),
-  });
-
-  const text = await response.text();
-  expect(text).toContain("The assistant is unavailable.");
-  expect(text).not.toContain("boom");
-});

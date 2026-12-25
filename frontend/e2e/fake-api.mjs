@@ -1,6 +1,7 @@
 // A fake api for the browser tests: answers POST /api/searches with a fixed
-// result, but only for a request that carries the sign-in header the proxy
-// forwards (401 otherwise, like the real api). A query containing "slow" waits
+// result ("demo" in the query: the fully researched places of app/fixtures), but
+// only for a request that carries the sign-in header the proxy forwards (401
+// otherwise, like the real api). A query containing "slow" waits
 // 1.5 s; one containing "fail" gets 502. GET and POST /api/bookmarks keep a
 // per-user list in memory (404 for a place the searches never returned).
 // The first GET of the user "e2e-waking" gets 503, like a sleeping database.
@@ -9,6 +10,7 @@
 // stored, 404 for the edit of a visit that is gone.
 // Port: E2E_API_PORT (default 3918).
 import { createServer } from "node:http";
+import { PLACES } from "../app/fixtures/places.ts";
 
 const port = Number(process.env.E2E_API_PORT ?? "3918");
 
@@ -176,7 +178,7 @@ const server = createServer((request, response) => {
       json(response, 200, {
         id: "fake-search",
         query,
-        places: known,
+        places: query.includes("demo") ? PLACES : known,
       });
     if (query.includes("slow")) setTimeout(answer, 1500);
     else answer();

@@ -9,7 +9,6 @@ export const SUGGESTIONS = [
   "cheap eats near Canary Wharf",
 ];
 
-// Tools the agent can reach in this phase; routes (tfl) and ratings arrive later.
 const CONNECTED = "● places · hygiene";
 
 function Prompt() {
@@ -20,15 +19,9 @@ function Prompt() {
   );
 }
 
-/**
- * The assistant panel ("Ink and paper", option C): ink header with the
- * connected tools, a "What can I do?" card when empty, the person's lines
- * as monospace prompts, answers in a green-ruled block led by their tool
- * lines, and a pill input with a round send button. Presentational: it
- * renders `ChatItem`s and reports what the person types.
- */
 export function ChatView({
   items,
+  ready,
   running,
   activeTool,
   error,
@@ -37,6 +30,7 @@ export function ChatView({
   inputRef,
 }: {
   items: ChatItem[];
+  ready: boolean;
   running: boolean;
   activeTool: string | null;
   error: string | null;
@@ -45,8 +39,9 @@ export function ChatView({
   inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const [input, setInput] = useState("");
-  const canSend = !running && input.trim().length > 0;
-  const status = running ? "● working" : CONNECTED;
+  const canSend = ready && !running && input.trim().length > 0;
+  const offline = error ? "● offline" : "● connecting";
+  const status = running ? "● working" : ready ? CONNECTED : offline;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -81,7 +76,7 @@ export function ChatView({
           <div className="rounded-xl bg-paper px-3 py-2.5">
             <div className="mb-1 font-semibold">What can I do?</div>
             <p className="text-xs text-muted">
-              Find London places by cuisine, area, dish or cocktail. Results land on the board.
+              Find London places by cuisine, area, dish or cocktail.
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {SUGGESTIONS.map((s) => (
@@ -89,7 +84,7 @@ export function ChatView({
                   key={s}
                   type="button"
                   aria-label={`Ask: ${s}`}
-                  disabled={running}
+                  disabled={!ready || running}
                   onClick={() => onSend(s)}
                   className="rounded-full border border-hairline bg-surface px-2.5 py-1 text-xs text-ink disabled:opacity-60"
                 >

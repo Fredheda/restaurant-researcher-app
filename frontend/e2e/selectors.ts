@@ -1,9 +1,8 @@
-// Every locator lives here; specs call these helpers (ESLint rejects
-// `.locator()` in spec files). Built on roles, labels and the data-testid
-// attributes the app already has.
 import type { Locator, Page } from "@playwright/test";
 
 export const chatInput = (page: Page) => page.getByPlaceholder("Ask about a place…");
+export const sendButton = (page: Page) => page.getByRole("button", { name: "Send" });
+export const inspector = (page: Page) => page.locator("cpk-web-inspector");
 export const searchInput = (page: Page) => page.getByLabel("Search places");
 export const searchButton = (page: Page, name: "Search" | "Searching…") =>
   page.getByRole("button", { name, exact: true });
@@ -59,7 +58,6 @@ export const comparePanel = (page: Page) => page.getByTestId("compare-panel");
 export const closeButton = (scope: Locator) => scope.getByRole("button", { name: "Close" });
 export const lastChild = (scope: Locator) => scope.locator("> :last-child");
 
-/** True when the element is the topmost thing at its own centre point. */
 export function isTopmost(el: Locator): Promise<boolean> {
   return el.evaluate((node) => {
     const r = node.getBoundingClientRect();

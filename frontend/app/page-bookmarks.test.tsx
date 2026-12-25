@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
 
+vi.mock("./chat-panel", () => ({ ChatPanel: () => null }));
+
 const found = { ...PLACES[2], id: "found-one", name: "Found One" };
 const kept = { ...PLACES[2], id: "kept-one", name: "Kept One" };
 

@@ -1,7 +1,7 @@
 # Frontend F6b: CopilotKit client, chat on the agent, audit gate
 
 Ticket: RR-62 (umbrella RR-43). Repo: `restaurant-researcher-app`. Tier: non-trivial, specialist approval.
-Status: approved by the specialist with required edits applied, 2026-11-22. Parent spec: F6a (merged as #59).
+Status: F6b-1 done (PR #61); F6b-2 done (PR #136), with the changes listed in `../plans/2026-12-25-frontend-f6b2-chat-on-agent.md`. Approved by the specialist with required edits applied, 2026-11-22. Parent spec: F6a (merged as #59).
 
 ## TL;DR
 

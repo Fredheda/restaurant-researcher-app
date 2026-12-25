@@ -1,6 +1,6 @@
 # Development
 
-Run the frontend from `frontend/` and the backend from `backend/`. The header search, the save buttons and the ratings call the backend through the `/api/*` proxy (`frontend/app/api/[...path]/route.ts`); the chat still answers from built-in fixtures in `frontend/app/fixtures/places.ts`. The frontend needs no environment variables to start; without `API_URL` a search answers "Search is unavailable right now"; see the web variables below.
+Run the frontend from `frontend/` and the backend from `backend/`. The header search, the save buttons and the ratings call the backend through the `/api/*` proxy (`frontend/app/api/[...path]/route.ts`); the chat calls the agent through `/api/copilotkit`. The frontend needs no environment variables to start; without `API_URL` a search answers "Search is unavailable right now"; see the web variables below.
 
 ## Prerequisites
 
@@ -81,7 +81,7 @@ npm run dev        # http://localhost:3000
 
 `npm run dev` and `npm run start` listen on 127.0.0.1 only. For another port: `npm run dev -- --port 3001`. Started by an AI agent, `next dev` keeps a block of its own in `frontend/AGENTS.md`; commit that block when it changes.
 
-Try asking for a place by name in the chat panel (for example "Fogo de Chão", defined in `frontend/app/fixtures/places.ts`). Names are matched without accents or punctuation. Anything not in the fixtures gets a "couldn't find that place" reply.
+The chat needs the agent app on `AGENT_URL` and the principal headers, which a forwarder on 127.0.0.1 must add (see `ALLOW_ANONYMOUS` above). Without them the panel says "The assistant is unavailable"; the rest of the page works.
 
 ## Checks
 

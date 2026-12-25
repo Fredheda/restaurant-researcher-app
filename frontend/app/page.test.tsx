@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import { PLACES } from "./fixtures/places";
 
+vi.mock("./chat-panel", () => ({ ChatPanel: () => null }));
+
 describe("Page shell", () => {
   it("opens with a search prompt and no demo cards when nothing is saved", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ places: [] })));

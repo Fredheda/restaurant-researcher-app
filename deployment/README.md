@@ -1,6 +1,6 @@
 # Deployment
 
-The app is served at restaurants.frederikheda.com, behind Entra Easy Auth. The header search and the save buttons call the api app through `/api/*`; the chat still answers from stub data.
+The app is served at restaurants.frederikheda.com, behind Entra Easy Auth. The header search and the save buttons call the api app through `/api/*`; the chat calls the agent app through `/api/copilotkit`.
 
 ## What is running
 
@@ -14,7 +14,7 @@ Infra: the `cae-restaurant-researcher` Container Apps environment in the shared 
 
 The api and agent apps are created by the first infra run, and **Deploy** needs all three apps to exist. The order of a first rollout is under "First rollout" below. The web app reaches them through `API_URL` and `AGENT_URL`, their internal https origins, which `infra/main.bicep` sets. Both backend apps hold the Google Places key as an app secret and the agent app also holds the OpenAI key; the web app declares no secret (its Easy Auth secret is set by `setup-easyauth.sh`). `setup-github-deploy.sh` creates both identities and their `AcrPull` grants; the Bicep file only refers to them and to the environment, and creates Container Apps only. Images live in the shared `acrchatbotfredheda` registry and are pulled without a password, as the app's managed identity.
 
-The app scales to zero, so the first request after idle takes about 15-40 seconds. Once the assistant is wired to the agent app, it keeps conversations in the web app's memory, so after idle a conversation starts fresh, and the web app must stay at one replica: a second replica would answer a thread it does not hold with 404. Ingress ends a request after 240 seconds, so a longer agent run ends as an error in the chat.
+The app scales to zero, so the first request after idle takes about 15-40 seconds. The assistant keeps conversations in the web app's memory, so after idle a conversation starts fresh, and the web app must stay at one replica: a second replica would answer a thread it does not hold with 404. Ingress ends a request after 240 seconds, so a longer agent run ends as an error in the chat.
 
 ## What to run, by what changed
 
