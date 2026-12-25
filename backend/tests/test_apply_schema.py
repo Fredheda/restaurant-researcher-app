@@ -219,6 +219,26 @@ def test_first_failing_batch_stops_the_run_and_hides_the_server(tmp_path: Path) 
     assert SERVER not in run.err.getvalue() + run.out.getvalue()
 
 
+@pytest.mark.parametrize(
+    ("argv", "failing_query", "step"),
+    [
+        (["--verify"], TABLE_COUNTS_QUERY, "verify"),
+        (["--dev"], DEV_ACCESS_QUERY, "access check"),
+    ],
+)
+def test_a_failing_check_exits_1_and_hides_the_server(
+    argv: list[str], failing_query: str, step: str
+) -> None:
+    run = Run(argv, ENV, conn=FakeConnection(fail_on=failing_query))
+    assert run.code == 1
+    assert run.conn.closed
+    assert (
+        run.err.getvalue()
+        == f"FAILED {step}: RuntimeError: cannot reach <server>: boom\n"
+    )
+    assert SERVER not in run.out.getvalue()
+
+
 def test_unsupported_go_stops_before_any_connection(tmp_path: Path) -> None:
     write_sql(tmp_path, {"001_a.sql": "SELECT 1\nGO 2"})
     run = Run([], ENV, sql_dir=tmp_path)
