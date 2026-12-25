@@ -1,15 +1,6 @@
-/**
- * Turns the agent's AG-UI message list into what the assistant panel shows:
- * the person's prompts, and answers each preceded by the backend tool lines
- * that led to them ("search_places · 6 venues"). Frontend tool calls
- * (show_places, open_place) are UI moves, not research, so they get no line.
- */
-
 type ContentPart = { type: string; text?: string };
 
-/** The parts of an AG-UI message this panel reads (structurally compatible).
- * `content` is `unknown`: activity messages carry objects, and `text()`
- * narrows at runtime. */
+// `content` is `unknown`: activity messages carry objects.
 export type AgentMessage = {
   id: string;
   role: string;
@@ -41,7 +32,7 @@ function parse(result: string): unknown {
   }
 }
 
-function summary(name: string, result: string | undefined): string {
+function toolLine(name: string, result: string | undefined): string {
   if (result === undefined) return name;
   const data = parse(result) as Record<string, unknown> | undefined;
   if (name === "search_places") {
@@ -58,13 +49,6 @@ function summary(name: string, result: string | undefined): string {
   return name;
 }
 
-/** One tool line: the tool name, what its result says when readable, and
- * the measured duration ("search_places · 6 venues · 0.8 s") when known. */
-export function toolLine(name: string, result: string | undefined, seconds?: number): string {
-  const line = summary(name, result);
-  return seconds === undefined ? line : `${line} · ${seconds.toFixed(1)} s`;
-}
-
 function results(messages: AgentMessage[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of messages) {
@@ -73,12 +57,7 @@ function results(messages: AgentMessage[]): Map<string, string> {
   return out;
 }
 
-/** `timings` maps a tool call id to its measured seconds (supplied by the
- * runtime layer from AG-UI tool-call events). */
-export function toChatItems(
-  messages: AgentMessage[],
-  timings?: ReadonlyMap<string, number>
-): ChatItem[] {
+export function toChatItems(messages: AgentMessage[]): ChatItem[] {
   const byCall = results(messages);
   const items: ChatItem[] = [];
   let pending: string[] = [];
@@ -90,7 +69,7 @@ export function toChatItems(
     } else if (m.role === "assistant") {
       for (const c of m.toolCalls ?? []) {
         if (!FRONTEND_TOOLS.has(c.function.name)) {
-          pending.push(toolLine(c.function.name, byCall.get(c.id), timings?.get(c.id)));
+          pending.push(toolLine(c.function.name, byCall.get(c.id)));
         }
       }
       const t = text(m.content);
@@ -103,9 +82,7 @@ export function toChatItems(
   return items;
 }
 
-/** The backend tool call of the current turn still waiting for its result,
- * as a loading line. Calls before the last user message belong to an
- * earlier run (one that errored never gets a result) and are ignored. */
+// Calls before the last user message are ignored: one of a failed run never gets a result.
 export function activeToolLine(messages: AgentMessage[]): string | null {
   const byCall = results(messages);
   for (let i = messages.length - 1; i >= 0; i--) {

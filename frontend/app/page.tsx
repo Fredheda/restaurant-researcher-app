@@ -43,7 +43,6 @@ export default function Page() {
   // Taps made before the list arrived, applied on top of it when it does.
   const taps = useRef(new Map<string, Tap>());
   const pending = useRef(new Set<string>());
-  // The place whose new visit just took it off Want to try.
   const [moved, setMoved] = useState<PlaceResult | null>(null);
 
   useEffect(() => {
