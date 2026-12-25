@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 
+from app.journeys.tfl import TflError
 from app.places.fhrs import FhrsError
 from app.places.google import PlacesError
 from app.places.models import GooglePlace, LatLng
@@ -78,3 +79,26 @@ class FakeFhrs:
         if self.error:
             raise self.error
         return self.rating
+
+
+def leg(mode: str, to: str, minutes: int, line: str | None = None) -> dict:
+    found = {"mode": mode, "from": "Somewhere", "to": to, "minutes": minutes}
+    return found if line is None else {**found, "line": line}
+
+
+class FakeTfl:
+    def __init__(self) -> None:
+        self.options: list[dict] = [
+            {"minutes": 9, "legs": [leg("tube", "Bank Underground Station", 9)]}
+        ]
+        self.calls: list[tuple[str, str]] = []
+        self.fail = False
+        self.gate: asyncio.Event | None = None
+
+    async def journeys(self, origin: str, destination: str) -> list[dict]:
+        self.calls.append((origin, destination))
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.fail:
+            raise TflError("plan_journey failed: ConnectError")
+        return self.options

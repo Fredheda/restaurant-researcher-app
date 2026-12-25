@@ -14,6 +14,8 @@ from app.agent.graph import build_graph, openai_model
 from app.agent.server import mount_agent
 from app.api.routes import mount_api
 from app.config import Role, Settings, load_settings, role_from_env
+from app.journeys.service import JourneyService
+from app.journeys.tfl import KEY_HEADER, McpTflClient, NoTflClient, TflClient
 from app.places.fhrs import HttpFhrsClient
 from app.places.google import HttpGooglePlacesClient
 from app.places.service import SearchService
@@ -30,6 +32,8 @@ from app.store.visits import InMemoryVisitStore, SqlVisitStore, VisitStore
 
 GOOGLE_TIMEOUT_S = 5.0
 FHRS_TIMEOUT_S = 1.0
+# tfl-mcp may start cold, and itself waits up to 10 seconds for TfL.
+TFL_TIMEOUT_S = 20.0
 # The fast path never waits longer than this for the database.
 CACHE_READ_TIMEOUT_S = 1.0
 # Reading a search back by id may wait for a paused database to resume.
@@ -65,11 +69,21 @@ def build_services(settings: Settings) -> Services:
         settings.google_places_api_key, httpx.AsyncClient(timeout=GOOGLE_TIMEOUT_S)
     )
     fhrs = HttpFhrsClient(httpx.AsyncClient(timeout=FHRS_TIMEOUT_S))
+    tfl: TflClient = NoTflClient()
+    if settings.tfl_mcp_url and settings.tfl_mcp_key:
+        tfl = McpTflClient(
+            settings.tfl_mcp_url,
+            httpx.AsyncClient(
+                timeout=TFL_TIMEOUT_S, headers={KEY_HEADER: settings.tfl_mcp_key}
+            ),
+            TFL_TIMEOUT_S,
+        )
     return Services(
         search=SearchService(places, fhrs, cache),
         users=users,
         bookmarks=bookmarks,
         visits=visits,
+        journeys=JourneyService(tfl),
         local=settings.app_env == "local",
     )
 

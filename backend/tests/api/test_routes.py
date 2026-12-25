@@ -4,6 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.routes import keepalive_stream
+from app.journeys.service import JourneyService
 from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
@@ -11,14 +12,14 @@ from app.store.bookmarks import InMemoryBookmarkStore
 from app.store.cache import InMemoryPlaceCache
 from app.store.users import InMemoryUserStore
 from app.store.visits import InMemoryVisitStore
-from tests.fakes import FakeFhrs, FakePlaces, gplace
+from tests.fakes import FakeFhrs, FakePlaces, FakeTfl, gplace
 
 ALICE = {"x-ms-client-principal-id": "alice-oid", "x-ms-client-principal-name": "A"}
 BOB = {"x-ms-client-principal-id": "bob-oid"}
 
 
 class Harness:
-    def __init__(self, sse_max_s: float = 0.1) -> None:
+    def __init__(self, sse_max_s: float = 0.1, tfl: FakeTfl | None = None) -> None:
         self.places = FakePlaces([gplace("p1"), gplace("p2", rating=4.9)])
         self.search = SearchService(self.places, FakeFhrs(), InMemoryPlaceCache())
         self.users = InMemoryUserStore()
@@ -28,6 +29,7 @@ class Harness:
             users=self.users,
             bookmarks=bookmarks,
             visits=InMemoryVisitStore({}, bookmarks),
+            journeys=JourneyService(tfl or FakeTfl()),
             keepalive_s=0.02,
             sse_max_s=sse_max_s,
         )

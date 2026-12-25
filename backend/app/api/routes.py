@@ -12,7 +12,8 @@
 - `POST /api/bookmarks/refresh` `{placeId}` fetches one saved or visited place
   from Google again and returns `{place}`; 404 unless the user has saved or
   visited it.
-- `/api/visits` is in `app/api/visits.py`.
+- `/api/visits` is in `app/api/visits.py`, `/api/journeys` in
+  `app/api/journeys.py`.
 """
 
 import asyncio
@@ -25,6 +26,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, StrictBool, StringConstraints
 
+from app.api.fields import PlaceId
+from app.api.journeys import add_journey_routes
 from app.api.principal import principal_from_headers
 from app.api.visits import add_visit_routes
 from app.places.service import SearchError
@@ -36,7 +39,6 @@ Query = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
 ]
 Origin = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
-PlaceId = Annotated[str, StringConstraints(min_length=1, max_length=300)]
 
 logger = logging.getLogger(__name__)
 
@@ -176,5 +178,6 @@ def mount_api(app: FastAPI, services: Services) -> None:
         )
 
     add_visit_routes(router, services, signed_in)
+    add_journey_routes(router, services, signed_in)
     app.include_router(router)
     app.add_exception_handler(RequestValidationError, _validation_error)

@@ -10,6 +10,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from app.agent import server
 from app.agent.graph import build_graph
 from app.agent.server import AGENT_NAME, AGENT_PATH
+from app.journeys.service import JourneyService
 from app.main import create_app
 from app.places.service import SearchService
 from app.services import Services
@@ -18,7 +19,7 @@ from app.store.cache import InMemoryPlaceCache
 from app.store.users import InMemoryUserStore
 from app.store.visits import InMemoryVisitStore
 from tests.agent.scripted_model import Call, ScriptedChatModel
-from tests.fakes import FakeFhrs, FakePlaces, gplace
+from tests.fakes import FakeFhrs, FakePlaces, FakeTfl, gplace
 
 ALICE = {"x-ms-client-principal-id": "alice-oid"}
 
@@ -76,6 +77,7 @@ class Harness:
             users=InMemoryUserStore(),
             bookmarks=bookmarks,
             visits=InMemoryVisitStore(self.cache.places, bookmarks),
+            journeys=JourneyService(FakeTfl()),
         )
         self.model = ScriptedChatModel(script=script)
         self.graph = build_graph(self.model, self.search)
