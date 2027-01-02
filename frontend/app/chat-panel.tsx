@@ -7,13 +7,15 @@ import {
   useAgent,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import { useBoardTools, type BoardActions } from "./board-tools";
 import { activeToolLine, toChatItems } from "./chat-model";
 import { ChatView } from "./chat-view";
 
 const ERROR_LINE =
   "The assistant is unavailable. If this keeps happening your session may have expired: reload the page.";
 
-export function ChatPanel() {
+export function ChatPanel(board: BoardActions) {
+  useBoardTools(board);
   const { agent, isReady } = useAgent();
   const { copilotkit } = useCopilotKit();
   const [running, setRunning] = useState(false);

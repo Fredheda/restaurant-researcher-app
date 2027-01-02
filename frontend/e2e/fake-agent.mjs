@@ -3,12 +3,32 @@ import { createServer } from "node:http";
 const port = Number(process.env.E2E_AGENT_PORT ?? "3919");
 const seen = [];
 
-function events(input, text) {
+// "best" in the question asks the page to show the fake api's search, "open" to open Ramen Two.
+function toolCalls(input, question) {
+  if (input.messages?.at(-1)?.role === "tool") return [];
+  const calls = [];
+  if (question.includes("best")) calls.push(["show_places", { search_id: "fake-search" }]);
+  if (question.includes("open")) calls.push(["open_place", { place_id: "ramen-two" }]);
+  return calls.flatMap(([toolCallName, args]) => {
+    const toolCallId = `${input.runId}-${toolCallName}`;
+    return [
+      { type: "TOOL_CALL_START", toolCallId, toolCallName, parentMessageId: `${input.runId}-t` },
+      { type: "TOOL_CALL_ARGS", toolCallId, delta: JSON.stringify(args) },
+      { type: "TOOL_CALL_END", toolCallId },
+    ];
+  });
+}
+
+function events(input, question) {
+  const calls = toolCalls(input, question);
+  const answer = [
+    { type: "TEXT_MESSAGE_START", messageId: `${input.runId}-a`, role: "assistant" },
+    { type: "TEXT_MESSAGE_CONTENT", messageId: `${input.runId}-a`, delta: `You asked: ${question}` },
+    { type: "TEXT_MESSAGE_END", messageId: `${input.runId}-a` },
+  ];
   return [
     { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
-    { type: "TEXT_MESSAGE_START", messageId: `${input.runId}-a`, role: "assistant" },
-    { type: "TEXT_MESSAGE_CONTENT", messageId: `${input.runId}-a`, delta: text },
-    { type: "TEXT_MESSAGE_END", messageId: `${input.runId}-a` },
+    ...(calls.length ? calls : answer),
     { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
   ];
 }
@@ -46,7 +66,7 @@ const server = createServer((req, res) => {
       return;
     }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-    for (const event of events(input, `You asked: ${question}`)) {
+    for (const event of events(input, question)) {
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     }
     res.end();

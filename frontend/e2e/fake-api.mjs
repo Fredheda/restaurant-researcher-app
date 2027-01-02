@@ -158,12 +158,14 @@ const server = createServer((request, response) => {
     return bookmarks(request, response);
   }
   if (request.url?.startsWith("/api/visits")) return visitRoutes(request, response);
-  if (request.method !== "POST" || request.url !== "/api/searches") {
+  const readsSearch = request.method === "GET" && request.url === "/api/searches/fake-search";
+  if (!readsSearch && (request.method !== "POST" || request.url !== "/api/searches")) {
     return json(response, 404, { error: "not found" });
   }
   if (!request.headers["x-ms-client-principal-id"]) {
     return json(response, 401, { error: "sign-in required" });
   }
+  if (readsSearch) return json(response, 200, { id: "fake-search", query: "best", places: known });
   let raw = "";
   request.on("data", (chunk) => (raw += chunk));
   request.on("end", () => {

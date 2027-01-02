@@ -39,6 +39,20 @@ function answer(input: RunInput) {
   ]);
 }
 
+function callTool(input: RunInput, name: string, args: object) {
+  const toolCallId = `${input.runId}-call`;
+  return stream([
+    { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+    { type: "TOOL_CALL_START", toolCallId, toolCallName: name },
+    { type: "TOOL_CALL_ARGS", toolCallId, delta: JSON.stringify(args) },
+    { type: "TOOL_CALL_END", toolCallId },
+    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+  ]);
+}
+
+const toolResults = (run: RunInput) =>
+  run.messages.filter((m) => m.role === "tool").map((m) => m.content);
+
 function stubRuntime(
   run: (input: RunInput) => Response | Promise<Response>,
   onInfo: () => Response | Promise<Response> = info,
@@ -59,7 +73,12 @@ function stubRuntime(
 
 const input = () => screen.getByPlaceholderText("Ask about a place…");
 const log = () => screen.getByTestId("chat-messages");
-const renderPanel = () => render(<ChatPanel />, { wrapper: Providers });
+
+function renderPanel(placeIds: string[] = []) {
+  const props = { placeIds, onShowPlaces: vi.fn(), onOpenPlace: vi.fn() };
+  render(<ChatPanel {...props} />, { wrapper: Providers });
+  return props;
+}
 
 async function ask(text: string) {
   await screen.findByText("● places · hygiene");
@@ -123,5 +142,21 @@ describe("ChatPanel", () => {
     renderPanel();
     expect(await screen.findByText(ERROR_LINE)).toBeInTheDocument();
     expect(screen.queryByText("● connecting")).toBeNull();
+  });
+
+  it.each([
+    ["a search that cannot be loaded", "show_places", { search_id: "s1" }, /could not be updated/],
+    ["a place the page does not have", "open_place", { place_id: "gone" }, /not on the board/],
+  ])("tells the agent about %s and leaves the board alone", async (_, name, args, told) => {
+    const runs = stubRuntime((run) =>
+      toolResults(run).length ? answer(run) : callTool(run, name, args),
+    );
+    const { onShowPlaces, onOpenPlace } = renderPanel(["koya"]);
+    await ask("ramen");
+    expect(await screen.findByText("You asked: ramen")).toBeInTheDocument();
+    expect(toolResults(runs[1])).toEqual([expect.stringMatching(told)]);
+    expect(onShowPlaces).not.toHaveBeenCalled();
+    expect(onOpenPlace).not.toHaveBeenCalled();
+    expect(screen.queryByText(ERROR_LINE)).toBeNull();
   });
 });
